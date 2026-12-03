@@ -6,6 +6,8 @@
 
 * Standardised the Query API to use `isomorphic-to` (and the corresponding variable names) instead of `isometric-to`.
 
+* As per the standard, the type-checker now rejects floating point constants that aren't exactly representable in the chosen floating point type, i.e. if `x` is a variable with a type `float32` then `x < 0.1` is not a valid assertion as `0.1` cannot be precisely represented in `float32`.
+
 # Version 1.0.1
 
 * Fixed bug where the parser was expecting `Real` as the type. Parser now correctly only accepts `real` as per the standard document.

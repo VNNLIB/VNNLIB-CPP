@@ -1,5 +1,6 @@
 #define VNNLIB_NO_DEPRECATED_QUERY_API
 #include "TypeChecker.h"
+#include <limits>
 
 namespace vnnlib::query {
 
@@ -77,6 +78,138 @@ static std::string string_format( const std::string& format, Args ... args )
     std::unique_ptr<char[]> buf( new char[ size ] );
     std::snprintf( buf.get(), size, format.c_str(), args ... );
     return std::string( buf.get(), buf.get() + size - 1 ); // We don't want the '\0' inside
+}
+
+struct BinaryFloatFormat {
+    unsigned precision;
+    int minSubnormalExponent;
+    int maxExponent;
+    uint64_t maxSignificand;
+};
+
+static bool getBinaryFloatFormat(TDataType dataType, BinaryFloatFormat& format) {
+    switch (dataType) {
+        case TDataType::F16: format = {11, -24, 15, 2047}; return true;
+        case TDataType::F32: format = {24, -149, 127, 16777215}; return true;
+        case TDataType::F64: format = {53, -1074, 1023, 9007199254740991}; return true;
+        case TDataType::BF16: format = {8, -133, 127, 255}; return true;
+        case TDataType::F8E4M3FN: format = {4, -9, 8, 14}; return true;
+        case TDataType::F8E5M2: format = {3, -16, 15, 7}; return true;
+        case TDataType::F8E4M3FNUZ: format = {4, -10, 7, 15}; return true;
+        case TDataType::F8E5M2FNUZ: format = {3, -17, 15, 7}; return true;
+        case TDataType::F4E2M1: format = {2, -1, 2, 3}; return true;
+        default: return false;
+    }
+}
+
+static void removeLeadingZeros(std::string& digits) {
+    const auto firstNonZero = digits.find_first_not_of('0');
+    if (firstNonZero == std::string::npos) {
+        digits = "0";
+    } else if (firstNonZero != 0) {
+        digits.erase(0, firstNonZero);
+    }
+}
+
+static unsigned divideDecimal(std::string& digits, unsigned divisor) {
+    unsigned remainder = 0;
+    for (char& digit : digits) {
+        const unsigned value = remainder * 10 + static_cast<unsigned>(digit - '0');
+        digit = static_cast<char>('0' + value / divisor);
+        remainder = value % divisor;
+    }
+    removeLeadingZeros(digits);
+    return remainder;
+}
+
+static bool decimalToUint64(const std::string& digits, uint64_t& value) {
+    value = 0;
+    for (char digit : digits) {
+        const auto next = static_cast<unsigned>(digit - '0');
+        if (value > (std::numeric_limits<uint64_t>::max() - next) / 10) {
+            return false;
+        }
+        value = value * 10 + next;
+    }
+    return true;
+}
+
+static unsigned bitLength(uint64_t value) {
+    unsigned bits = 0;
+    while (value != 0) {
+        ++bits;
+        value >>= 1;
+    }
+    return bits;
+}
+
+static bool isExactlyRepresentable(std::string_view lexeme, const BinaryFloatFormat& format) {
+    const size_t signOffset = !lexeme.empty() && lexeme.front() == '-' ? 1 : 0;
+    const size_t decimalPoint = lexeme.find('.');
+    size_t fractionalDigits = 0;
+    std::string digits;
+    if (decimalPoint == std::string_view::npos) {
+        digits = lexeme.substr(signOffset);
+    } else {
+        digits = lexeme.substr(signOffset, decimalPoint - signOffset);
+        digits.append(lexeme.substr(decimalPoint + 1));
+        fractionalDigits = lexeme.size() - decimalPoint - 1;
+    }
+
+    while (fractionalDigits > 0 && !digits.empty() && digits.back() == '0') {
+        digits.pop_back();
+        --fractionalDigits;
+    }
+    removeLeadingZeros(digits);
+    if (digits == "0") {
+        return true;
+    }
+
+    uint64_t significand = 0;
+    int exponent = 0;
+    if (fractionalDigits > 0) {
+        if (fractionalDigits > static_cast<size_t>(-format.minSubnormalExponent)) {
+            return false;
+        }
+        for (size_t i = 0; i < fractionalDigits; ++i) {
+            if (divideDecimal(digits, 5) != 0) {
+                return false;
+            }
+        }
+        if (digits.size() > 16 || !decimalToUint64(digits, significand)) {
+            return false;
+        }
+        exponent = -static_cast<int>(fractionalDigits);
+    } else {
+        if (digits.size() > 309) {
+            return false;
+        }
+        while ((digits.back() - '0') % 2 == 0) {
+            if (divideDecimal(digits, 2) != 0) {
+                return false;
+            }
+            ++exponent;
+        }
+        if (digits.size() > 16 || !decimalToUint64(digits, significand)) {
+            return false;
+        }
+    }
+
+    const unsigned significandBits = bitLength(significand);
+    if (significandBits > format.precision ||
+        exponent < format.minSubnormalExponent ||
+        exponent + static_cast<int>(significandBits) - 1 > format.maxExponent) {
+        return false;
+    }
+
+    if (exponent + static_cast<int>(significandBits) - 1 == format.maxExponent) {
+        const uint64_t normalizedSignificand =
+            significand << (format.precision - significandBits);
+        if (normalizedSignificand > format.maxSignificand) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Helper function to convert SymbolKind to string
@@ -183,6 +316,7 @@ std::string Diagnostic::codeToString() const {
             case ErrorCode::ChainedEquivalence: return "ChainedEquivalence";
             case ErrorCode::MultipleEquivalences: return "MultipleEquivalences";
             case ErrorCode::UnknownType: return "UnknownType";
+            case ErrorCode::UnrepresentableFloatConstant: return "UnrepresentableFloatConstant";
         }
     } else if (severity_ == Severity::Warning) {
         auto wc = static_cast<WarningCode>(code_);
@@ -291,6 +425,9 @@ void TypeChecker::visitValExpr(ValExpr *p) {
     if (ctx->currentDataType == TDataType::Unknown) {
         ctx->currentDataType = newType;
         ctx->lastScannedVariable = valTok;
+        if (newType == TDataType::FloatConstant) {
+            pendingFloatConstants.push_back(p->number_);
+        }
     // if the currentDataType is incompatible with the constant type, add error
     } else if (!sameFamily(ctx->currentDataType, newType)) {
         addDiagnostic(
@@ -308,7 +445,39 @@ void TypeChecker::visitValExpr(ValExpr *p) {
             p->number_->integer_
         );
         return;
+    } else if (newType == TDataType::FloatConstant) {
+        BinaryFloatFormat format{};
+        if (getBinaryFloatFormat(ctx->currentDataType, format)) {
+            validateFloatConstant(p->number_, ctx->currentDataType);
+        } else if (ctx->currentDataType == TDataType::FloatConstant) {
+            pendingFloatConstants.push_back(p->number_);
+        }
     }
+}
+
+void TypeChecker::validateFloatConstant(const Number* number, TDataType dataType) {
+    BinaryFloatFormat format{};
+    if (getBinaryFloatFormat(dataType, format) &&
+        !isExactlyRepresentable(number->string_, format)) {
+        addDiagnostic(
+            Severity::Error,
+            static_cast<int>(ErrorCode::UnrepresentableFloatConstant),
+            "Floating-point constant is not exactly representable",
+            number->string_,
+            string_format(
+                "Constant '%s' cannot be represented exactly as type '%s'.",
+                number->string_.c_str(), dtypeToString(dataType).c_str()
+            ),
+            number->integer_
+        );
+    }
+}
+
+void TypeChecker::validatePendingFloatConstants(TDataType dataType) {
+    for (const Number* number : pendingFloatConstants) {
+        validateFloatConstant(number, dataType);
+    }
+    pendingFloatConstants.clear();
 }
 
 void TypeChecker::visitNegate(Negate *p) {
@@ -337,39 +506,35 @@ void TypeChecker::visitListArithExpr(ListArithExpr *p) {
 void TypeChecker::visitBoolExpr(BoolExpr *p) {} // abstract class
 
 void TypeChecker::visitGreaterThan(GreaterThan *p) {
-    ctx->currentDataType = TDataType::Unknown;
-    p->arithexpr_1->accept(this);
-    p->arithexpr_2->accept(this);
+    visitComparison(p->arithexpr_1, p->arithexpr_2);
 }
 
 void TypeChecker::visitLessThan(LessThan *p) {
-    ctx->currentDataType = TDataType::Unknown;
-    p->arithexpr_1->accept(this);
-    p->arithexpr_2->accept(this);
+    visitComparison(p->arithexpr_1, p->arithexpr_2);
 }
 
 void TypeChecker::visitGreaterEqual(GreaterEqual *p) {
-    ctx->currentDataType = TDataType::Unknown;
-    p->arithexpr_1->accept(this);
-    p->arithexpr_2->accept(this);
+    visitComparison(p->arithexpr_1, p->arithexpr_2);
 }
 
 void TypeChecker::visitLessEqual(LessEqual *p) {
-    ctx->currentDataType = TDataType::Unknown;
-    p->arithexpr_1->accept(this);
-    p->arithexpr_2->accept(this);
+    visitComparison(p->arithexpr_1, p->arithexpr_2);
 }
 
 void TypeChecker::visitNotEqual(NotEqual *p) {
-    ctx->currentDataType = TDataType::Unknown;
-    p->arithexpr_1->accept(this);
-    p->arithexpr_2->accept(this);
+    visitComparison(p->arithexpr_1, p->arithexpr_2);
 }
 
 void TypeChecker::visitEqual(Equal *p) {
+    visitComparison(p->arithexpr_1, p->arithexpr_2);
+}
+
+void TypeChecker::visitComparison(ArithExpr* lhs, ArithExpr* rhs) {
     ctx->currentDataType = TDataType::Unknown;
-    p->arithexpr_1->accept(this);
-    p->arithexpr_2->accept(this);
+    pendingFloatConstants.clear();
+    lhs->accept(this);
+    rhs->accept(this);
+    pendingFloatConstants.clear();
 }
 
 void TypeChecker::visitAnd(And *p) {
@@ -684,12 +849,14 @@ void TypeChecker::validateVariableAccess(const VariableName* name) {
     if (exprType == TDataType::Unknown) {
         ctx->currentDataType = nodeType;
         ctx->lastScannedVariable = name->string_;
+        validatePendingFloatConstants(nodeType);
     }
     // if exprType is a constant type, check if nodeType is of the same family. E.g., Float and Float
     else if (isConstant(exprType)) {
         if (sameFamily(nodeType, exprType)) {
             ctx->currentDataType = nodeType;
             ctx->lastScannedVariable = name->string_;
+            validatePendingFloatConstants(nodeType);
         } else {
             addDiagnostic(
                 Severity::Error,

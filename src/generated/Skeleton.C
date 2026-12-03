@@ -16,7 +16,6 @@ void Skeleton::visitBoolExpr(BoolExpr *t) {} //abstract class
 void Skeleton::visitAssertion(Assertion *t) {} //abstract class
 void Skeleton::visitElementType(ElementType *t) {} //abstract class
 void Skeleton::visitOnnxName(OnnxName *t) {} //abstract class
-void Skeleton::visitInputOption(InputOption *t) {} //abstract class
 void Skeleton::visitInputDefinition(InputDefinition *t) {} //abstract class
 void Skeleton::visitOutputDefinition(OutputDefinition *t) {} //abstract class
 void Skeleton::visitHiddenDefinition(HiddenDefinition *t) {} //abstract class
@@ -24,15 +23,6 @@ void Skeleton::visitNetworkEquivalence(NetworkEquivalence *t) {} //abstract clas
 void Skeleton::visitNetworkDefinition(NetworkDefinition *t) {} //abstract class
 void Skeleton::visitVersion(Version *t) {} //abstract class
 void Skeleton::visitQuery(Query *t) {} //abstract class
-
-void Skeleton::visitInitialized(Initialized *initialized)
-{
-  /* Code For Initialized Goes Here */
-
-  visitString(initialized->string_);
-  visitInteger(initialized->integer_);
-
-}
 
 void Skeleton::visitVersionToken(VersionToken *version_token)
 {
@@ -228,14 +218,6 @@ void Skeleton::visitNodeName(NodeName *node_name)
 
 }
 
-void Skeleton::visitInitializedOption(InitializedOption *initialized_option)
-{
-  /* Code For InitializedOption Goes Here */
-
-  if (initialized_option->initialized_) initialized_option->initialized_->accept(this);
-
-}
-
 void Skeleton::visitInputDef(InputDef *input_def)
 {
   /* Code For InputDef Goes Here */
@@ -243,7 +225,6 @@ void Skeleton::visitInputDef(InputDef *input_def)
   if (input_def->variablename_) input_def->variablename_->accept(this);
   if (input_def->elementtype_) input_def->elementtype_->accept(this);
   if (input_def->tensorshape_) input_def->tensorshape_->accept(this);
-  if (input_def->listinputoption_) input_def->listinputoption_->accept(this);
 
 }
 
@@ -342,14 +323,6 @@ void Skeleton::visitListBoolExpr(ListBoolExpr *list_bool_expr)
 void Skeleton::visitListAssertion(ListAssertion *list_assertion)
 {
   for (ListAssertion::iterator i = list_assertion->begin() ; i != list_assertion->end() ; ++i)
-  {
-    (*i)->accept(this);
-  }
-}
-
-void Skeleton::visitListInputOption(ListInputOption *list_input_option)
-{
-  for (ListInputOption::iterator i = list_input_option->begin() ; i != list_input_option->end() ; ++i)
   {
     (*i)->accept(this);
   }

@@ -65,11 +65,10 @@ IDENT [a-zA-Z0-9'_]
 
 <INITIAL>";"[^\n]* /* skip */; /* BNFC: comment ";" */
 
-<INITIAL>initialized    	 yylval->_string = strdup(yytext); return T_Initialized;
 <INITIAL>\<{DIGIT}+\.{DIGIT}+\>    	 yylval->_string = strdup(yytext); return T_VersionToken;
 <INITIAL>\-?{DIGIT}+(\.{DIGIT}+)?    	 yylval->_string = strdup(yytext); return T_Number;
-<INITIAL>\"([^\"\\]|\\(\"|\\|n|t))*\"    	 yylval->_string = strdup(yytext); return T_OnnxString;
 <INITIAL>{LETTER}(\_|({DIGIT}|{LETTER}))*    	 yylval->_string = strdup(yytext); return T_VariableName;
+<INITIAL>\"([^\"\\]|\\(\"|\\|n|t))*\"    	 yylval->_string = strdup(yytext); return T_OnnxString;
 <INITIAL>[ \t\r\n\f]      	 /* ignore white space. */;
 <INITIAL>.      	 return _ERROR_;
 

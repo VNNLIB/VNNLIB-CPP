@@ -77,6 +77,7 @@ if(BNFC)
             ${GENERATED_DIR}/Test.C
         COMMAND ${CMAKE_COMMAND} -E make_directory ${GENERATED_DIR}
         COMMAND ${BNFC_EXECUTABLE} --cpp -o ${GENERATED_DIR} ${BNFC_INPUT}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/PatchGenerated.cmake
         DEPENDS ${BNFC_INPUT}
         COMMENT "Running BNFC on ${BNFC_INPUT}"
         VERBATIM
@@ -110,25 +111,21 @@ if(BNFC)
         @ONLY
     )
 
-    # Custom commands for Bison and Flex
+    # Generate and patch Bison/Flex outputs in one serialized custom command.
+    # Running these stages as separate parallel jobs rewrites shared generated
+    # files concurrently and can truncate parser sources.
     add_custom_command(
-        OUTPUT ${GENERATED_DIR}/Parser.C ${GENERATED_DIR}/Bison.H
+        OUTPUT
+            ${GENERATED_DIR}/Parser.C
+            ${GENERATED_DIR}/Bison.H
+            ${GENERATED_DIR}/Lexer.C
         COMMAND ${BISON_EXECUTABLE} -t -pgrammar_ -d ${GENERATED_DIR}/grammar.y -o ${GENERATED_DIR}/Parser.C
-        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/PatchGenerated.cmake
-        DEPENDS ${GENERATED_DIR}/grammar.y BNFCGen
-        WORKING_DIRECTORY ${GENERATED_DIR}
-        COMMENT "Running Bison on grammar.y and patching output"
-        VERBATIM
-    )
-
-    add_custom_command(
-        OUTPUT ${GENERATED_DIR}/Lexer.C
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/PatchGenerated.cmake
         COMMAND ${FLEX_EXECUTABLE} -Pgrammar_ --noline -o${GENERATED_DIR}/Lexer.C ${GENERATED_DIR}/grammar.l
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/PatchGenerated.cmake
-        DEPENDS ${GENERATED_DIR}/grammar.l ${GENERATED_DIR}/Bison.H BNFCGen
+        DEPENDS ${GENERATED_DIR}/grammar.y ${GENERATED_DIR}/grammar.l BNFCGen
         WORKING_DIRECTORY ${GENERATED_DIR}
-        COMMENT "Patching grammar.l, running Flex, and patching Lexer.C"
+        COMMENT "Running Bison and Flex and patching generated parser files"
         VERBATIM
     )
 

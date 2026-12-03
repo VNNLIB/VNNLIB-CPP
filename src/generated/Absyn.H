@@ -28,7 +28,6 @@ class BoolExpr;
 class Assertion;
 class ElementType;
 class OnnxName;
-class InputOption;
 class InputDefinition;
 class OutputDefinition;
 class HiddenDefinition;
@@ -56,7 +55,6 @@ class Or;
 class Assert;
 class DType;
 class NodeName;
-class InitializedOption;
 class InputDef;
 class OutputDef;
 class HiddenDef;
@@ -69,13 +67,11 @@ class ListNumber;
 class ListArithExpr;
 class ListBoolExpr;
 class ListAssertion;
-class ListInputOption;
 class ListInputDefinition;
 class ListHiddenDefinition;
 class ListOutputDefinition;
 class ListNetworkEquivalence;
 class ListNetworkDefinition;
-class Initialized;
 class VersionToken;
 class Number;
 class VariableName;
@@ -92,7 +88,6 @@ public:
   virtual void visitAssertion(Assertion *p) = 0;
   virtual void visitElementType(ElementType *p) = 0;
   virtual void visitOnnxName(OnnxName *p) = 0;
-  virtual void visitInputOption(InputOption *p) = 0;
   virtual void visitInputDefinition(InputDefinition *p) = 0;
   virtual void visitOutputDefinition(OutputDefinition *p) = 0;
   virtual void visitHiddenDefinition(HiddenDefinition *p) = 0;
@@ -120,7 +115,6 @@ public:
   virtual void visitAssert(Assert *p) = 0;
   virtual void visitDType(DType *p) = 0;
   virtual void visitNodeName(NodeName *p) = 0;
-  virtual void visitInitializedOption(InitializedOption *p) = 0;
   virtual void visitInputDef(InputDef *p) = 0;
   virtual void visitOutputDef(OutputDef *p) = 0;
   virtual void visitHiddenDef(HiddenDef *p) = 0;
@@ -133,13 +127,11 @@ public:
   virtual void visitListArithExpr(ListArithExpr *p) = 0;
   virtual void visitListBoolExpr(ListBoolExpr *p) = 0;
   virtual void visitListAssertion(ListAssertion *p) = 0;
-  virtual void visitListInputOption(ListInputOption *p) = 0;
   virtual void visitListInputDefinition(ListInputDefinition *p) = 0;
   virtual void visitListHiddenDefinition(ListHiddenDefinition *p) = 0;
   virtual void visitListOutputDefinition(ListOutputDefinition *p) = 0;
   virtual void visitListNetworkEquivalence(ListNetworkEquivalence *p) = 0;
   virtual void visitListNetworkDefinition(ListNetworkDefinition *p) = 0;
-  virtual void visitInitialized(Initialized *p) = 0;
   virtual void visitVersionToken(VersionToken *p) = 0;
   virtual void visitNumber(Number *p) = 0;
   virtual void visitVariableName(VariableName *p) = 0;
@@ -207,13 +199,6 @@ public:
 
 };
 
-class InputOption : public Visitable
-{
-public:
-  virtual InputOption *clone() const = 0;
-
-};
-
 class InputDefinition : public Visitable
 {
 public:
@@ -264,21 +249,6 @@ public:
 };
 
 
-
-class Initialized : public Visitable
-{
-public:
-  String string_;
-  Integer integer_;
-
-  Initialized(const Initialized &);
-  Initialized &operator=(const Initialized &);
-  Initialized(String p1, Integer p2);
-  ~Initialized();
-  virtual void accept(Visitor *v);
-  virtual Initialized *clone() const;
-  void swap(Initialized &);
-};
 
 class VersionToken : public Visitable
 {
@@ -612,31 +582,16 @@ public:
   void swap(NodeName &);
 };
 
-class InitializedOption : public InputOption
-{
-public:
-  Initialized *initialized_;
-
-  InitializedOption(const InitializedOption &);
-  InitializedOption &operator=(const InitializedOption &);
-  InitializedOption(Initialized *p1);
-  ~InitializedOption();
-  virtual void accept(Visitor *v);
-  virtual InitializedOption *clone() const;
-  void swap(InitializedOption &);
-};
-
 class InputDef : public InputDefinition
 {
 public:
   VariableName *variablename_;
   ElementType *elementtype_;
   TensorShape *tensorshape_;
-  ListInputOption *listinputoption_;
 
   InputDef(const InputDef &);
   InputDef &operator=(const InputDef &);
-  InputDef(VariableName *p1, ElementType *p2, TensorShape *p3, ListInputOption *p4);
+  InputDef(VariableName *p1, ElementType *p2, TensorShape *p3);
   ~InputDef();
   virtual void accept(Visitor *v);
   virtual InputDef *clone() const;
@@ -789,15 +744,6 @@ public:
 };
 
 ListAssertion* consListAssertion(Assertion* x, ListAssertion* xs);
-
-class ListInputOption : public Visitable, public std::vector<InputOption*>
-{
-public:
-  virtual void accept(Visitor *v);
-  virtual ListInputOption *clone() const;
-};
-
-ListInputOption* consListInputOption(InputOption* x, ListInputOption* xs);
 
 class ListInputDefinition : public Visitable, public std::vector<InputDefinition*>
 {

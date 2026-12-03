@@ -1,13 +1,12 @@
-# Unreleased (up to 2026-10-06)
+# Version 1.1
+
+* Added support for VNNLIB 2.1.
 
 * Moved the C++ Query API into the `vnnlib::query` namespace. Existing global names remain available for backwards compatibility and are marked `[[deprecated]]`.
 
+* Added new API for interacting with solvers in the `vnnlib::solver` namespace.
+
 * Standardised the Query API to use `isomorphic-to` (and the corresponding variable names) instead of `isometric-to`.
-
-# Version 1.1
-
-* Added support for VNNLIB 2.0:
-    - Added support for the `initialized` keyword/option in input declarations
 
 # Version 1.0.1
 

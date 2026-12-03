@@ -34,5 +34,7 @@ for (auto assertion : query.assertions) {
 
 | VNNLIB-C++ version | VNNLIB version |
 | --- | --- |
-| v1.0 | v2.0 |
+| v1.0 | v2.0 to v2.1 |
+| v1.0.1 | v2.0 to v2.1 |
+| v1.1 | v2.0 to v2.1 |
 

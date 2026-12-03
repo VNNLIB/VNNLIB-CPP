@@ -16,7 +16,6 @@ public:
   void visitAssertion(Assertion *p);
   void visitElementType(ElementType *p);
   void visitOnnxName(OnnxName *p);
-  void visitInputOption(InputOption *p);
   void visitInputDefinition(InputDefinition *p);
   void visitOutputDefinition(OutputDefinition *p);
   void visitHiddenDefinition(HiddenDefinition *p);
@@ -44,7 +43,6 @@ public:
   void visitAssert(Assert *p);
   void visitDType(DType *p);
   void visitNodeName(NodeName *p);
-  void visitInitializedOption(InitializedOption *p);
   void visitInputDef(InputDef *p);
   void visitOutputDef(OutputDef *p);
   void visitHiddenDef(HiddenDef *p);
@@ -57,13 +55,11 @@ public:
   void visitListArithExpr(ListArithExpr *p);
   void visitListBoolExpr(ListBoolExpr *p);
   void visitListAssertion(ListAssertion *p);
-  void visitListInputOption(ListInputOption *p);
   void visitListInputDefinition(ListInputDefinition *p);
   void visitListHiddenDefinition(ListHiddenDefinition *p);
   void visitListOutputDefinition(ListOutputDefinition *p);
   void visitListNetworkEquivalence(ListNetworkEquivalence *p);
   void visitListNetworkDefinition(ListNetworkDefinition *p);
-  void visitInitialized(Initialized *p);
   void visitVersionToken(VersionToken *p);
   void visitNumber(Number *p);
   void visitVariableName(VariableName *p);

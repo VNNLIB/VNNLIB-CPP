@@ -134,11 +134,6 @@ char *PrintAbsyn::print(Visitable *v)
   return buf_;
 }
 
-void PrintAbsyn::visitInitialized(Initialized *p)
-{
-  visitIdent(p->string_);
-}
-
 void PrintAbsyn::visitVersionToken(VersionToken *p)
 {
   visitIdent(p->string_);
@@ -509,32 +504,6 @@ void PrintAbsyn::visitNodeName(NodeName *p)
   _i_ = oldi;
 }
 
-void PrintAbsyn::visitInputOption(InputOption *p) {} //abstract class
-
-void PrintAbsyn::visitInitializedOption(InitializedOption *p)
-{
-  int oldi = _i_;
-  if (oldi > 0) render(_L_PAREN);
-
-  visitInitialized(p->initialized_);
-
-  if (oldi > 0) render(_R_PAREN);
-  _i_ = oldi;
-}
-
-void PrintAbsyn::visitListInputOption(ListInputOption *listinputoption)
-{
-  iterListInputOption(listinputoption->begin(), listinputoption->end());
-}
-
-void PrintAbsyn::iterListInputOption(ListInputOption::const_iterator i, ListInputOption::const_iterator j)
-{
-  if (i == j) return;
-  { /* cons */
-    (*i)->accept(this); iterListInputOption(i+1, j);
-  }
-}
-
 void PrintAbsyn::visitInputDefinition(InputDefinition *p) {} //abstract class
 
 void PrintAbsyn::visitInputDef(InputDef *p)
@@ -546,7 +515,6 @@ void PrintAbsyn::visitInputDef(InputDef *p)
   visitVariableName(p->variablename_);
   _i_ = 0; p->elementtype_->accept(this);
   _i_ = 0; p->tensorshape_->accept(this);
-  _i_ = 0; visitListInputOption(p->listinputoption_);
   render(')');
 
   if (oldi > 0) render(_R_PAREN);
@@ -780,12 +748,6 @@ void PrintAbsyn::visitIdent(String s)
   render(s);
 }
 
-void PrintAbsyn::visitInitialized(String s)
-{
-  render(s);
-}
-
-
 void PrintAbsyn::visitVersionToken(String s)
 {
   render(s);
@@ -798,13 +760,13 @@ void PrintAbsyn::visitNumber(String s)
 }
 
 
-void PrintAbsyn::visitOnnxString(String s)
+void PrintAbsyn::visitVariableName(String s)
 {
   render(s);
 }
 
 
-void PrintAbsyn::visitVariableName(String s)
+void PrintAbsyn::visitOnnxString(String s)
 {
   render(s);
 }
@@ -827,16 +789,6 @@ char *ShowAbsyn::show(Visitable *v)
   return buf_;
 }
 
-void ShowAbsyn::visitInitialized(Initialized *p)
-{
-  bufAppend('(');
-  bufAppend("Initialized");
-  bufAppend(' ');
-  visitString(p->string_);
-  bufAppend(' ');
-  visitInteger(p->integer_);
-  bufAppend(')');
-}
 void ShowAbsyn::visitVersionToken(VersionToken *p)
 {
   bufAppend('(');
@@ -1122,25 +1074,6 @@ void ShowAbsyn::visitNodeName(NodeName *p)
   visitOnnxString(p->onnxstring_);
   bufAppend(')');
 }
-void ShowAbsyn::visitInputOption(InputOption *p) {} //abstract class
-
-void ShowAbsyn::visitInitializedOption(InitializedOption *p)
-{
-  bufAppend('(');
-  bufAppend("InitializedOption");
-  bufAppend(' ');
-  visitInitialized(p->initialized_);
-  bufAppend(')');
-}
-void ShowAbsyn::visitListInputOption(ListInputOption *listinputoption)
-{
-  for (ListInputOption::const_iterator i = listinputoption->begin() ; i != listinputoption->end() ; ++i)
-  {
-    (*i)->accept(this);
-    if (i != listinputoption->end() - 1) bufAppend(", ");
-  }
-}
-
 void ShowAbsyn::visitInputDefinition(InputDefinition *p) {} //abstract class
 
 void ShowAbsyn::visitInputDef(InputDef *p)
@@ -1156,10 +1089,6 @@ void ShowAbsyn::visitInputDef(InputDef *p)
   bufAppend(' ');
   bufAppend('[');
   if (p->tensorshape_)  p->tensorshape_->accept(this);
-  bufAppend(']');
-  bufAppend(' ');
-  bufAppend('[');
-  if (p->listinputoption_)  p->listinputoption_->accept(this);
   bufAppend(']');
   bufAppend(' ');
   bufAppend(')');
@@ -1360,14 +1289,6 @@ void ShowAbsyn::visitIdent(String s)
   bufAppend('\"');
 }
 
-void ShowAbsyn::visitInitialized(String s)
-{
-  bufAppend('\"');
-  bufAppend(s);
-  bufAppend('\"');
-}
-
-
 void ShowAbsyn::visitVersionToken(String s)
 {
   bufAppend('\"');
@@ -1384,7 +1305,7 @@ void ShowAbsyn::visitNumber(String s)
 }
 
 
-void ShowAbsyn::visitOnnxString(String s)
+void ShowAbsyn::visitVariableName(String s)
 {
   bufAppend('\"');
   bufAppend(s);
@@ -1392,7 +1313,7 @@ void ShowAbsyn::visitOnnxString(String s)
 }
 
 
-void ShowAbsyn::visitVariableName(String s)
+void ShowAbsyn::visitOnnxString(String s)
 {
   bufAppend('\"');
   bufAppend(s);

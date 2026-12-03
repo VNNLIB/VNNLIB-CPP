@@ -6,52 +6,6 @@
 #include <vector>
 #include "Absyn.H"
 
-/********************   Initialized    ********************/
-Initialized::Initialized(String p1, Integer p2)
-{
-  string_ = p1;
-  integer_ = p2;
-
-}
-
-Initialized::Initialized(const Initialized & other)
-{
-  string_ = other.string_;
-  integer_ = other.integer_;
-
-}
-
-Initialized &Initialized::operator=(const Initialized & other)
-{
-  Initialized tmp(other);
-  swap(tmp);
-  return *this;
-}
-
-void Initialized::swap(Initialized & other)
-{
-  std::swap(string_, other.string_);
-  std::swap(integer_, other.integer_);
-
-}
-
-Initialized::~Initialized()
-{
-
-}
-
-void Initialized::accept(Visitor *v)
-{
-  v->visitInitialized(this);
-}
-
-Initialized *Initialized::clone() const
-{
-  return new Initialized(*this);
-}
-
-
-
 /********************   VersionToken    ********************/
 VersionToken::VersionToken(String p1, Integer p2)
 {
@@ -1097,57 +1051,12 @@ NodeName *NodeName::clone() const
 
 
 
-/********************   InitializedOption    ********************/
-InitializedOption::InitializedOption(Initialized *p1)
-{
-  initialized_ = p1;
-
-}
-
-InitializedOption::InitializedOption(const InitializedOption & other)
-{
-  initialized_ = other.initialized_->clone();
-
-}
-
-InitializedOption &InitializedOption::operator=(const InitializedOption & other)
-{
-  InitializedOption tmp(other);
-  swap(tmp);
-  return *this;
-}
-
-void InitializedOption::swap(InitializedOption & other)
-{
-  std::swap(initialized_, other.initialized_);
-
-}
-
-InitializedOption::~InitializedOption()
-{
-  delete(initialized_);
-
-}
-
-void InitializedOption::accept(Visitor *v)
-{
-  v->visitInitializedOption(this);
-}
-
-InitializedOption *InitializedOption::clone() const
-{
-  return new InitializedOption(*this);
-}
-
-
-
 /********************   InputDef    ********************/
-InputDef::InputDef(VariableName *p1, ElementType *p2, TensorShape *p3, ListInputOption *p4)
+InputDef::InputDef(VariableName *p1, ElementType *p2, TensorShape *p3)
 {
   variablename_ = p1;
   elementtype_ = p2;
   tensorshape_ = p3;
-  listinputoption_ = p4;
 
 }
 
@@ -1156,7 +1065,6 @@ InputDef::InputDef(const InputDef & other)
   variablename_ = other.variablename_->clone();
   elementtype_ = other.elementtype_->clone();
   tensorshape_ = other.tensorshape_->clone();
-  listinputoption_ = other.listinputoption_->clone();
 
 }
 
@@ -1172,7 +1080,6 @@ void InputDef::swap(InputDef & other)
   std::swap(variablename_, other.variablename_);
   std::swap(elementtype_, other.elementtype_);
   std::swap(tensorshape_, other.tensorshape_);
-  std::swap(listinputoption_, other.listinputoption_);
 
 }
 
@@ -1181,7 +1088,6 @@ InputDef::~InputDef()
   delete(variablename_);
   delete(elementtype_);
   delete(tensorshape_);
-  delete(listinputoption_);
 
 }
 
@@ -1617,24 +1523,6 @@ ListAssertion *ListAssertion::clone() const
 }
 
 ListAssertion* consListAssertion(Assertion* x, ListAssertion* xs) {
-  xs->insert(xs->begin(), x);
-  return xs;
-}
-
-
-/********************   ListInputOption    ********************/
-
-void ListInputOption::accept(Visitor *v)
-{
-  v->visitListInputOption(this);
-}
-
-ListInputOption *ListInputOption::clone() const
-{
-  return new ListInputOption(*this);
-}
-
-ListInputOption* consListInputOption(InputOption* x, ListInputOption* xs) {
   xs->insert(xs->begin(), x);
   return xs;
 }

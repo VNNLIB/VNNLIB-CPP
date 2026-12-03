@@ -35,7 +35,6 @@ class PrintAbsyn : public Visitor
   ~PrintAbsyn(void);
   char *print(Visitable *v);
 
-  void visitInitialized(Initialized *p);
   void visitVersionToken(VersionToken *p);
   void visitNumber(Number *p);
   void visitVariableName(VariableName *p);
@@ -73,10 +72,6 @@ class PrintAbsyn : public Visitor
   void visitDType(DType *p);
   void visitOnnxName(OnnxName *p); /* abstract class */
   void visitNodeName(NodeName *p);
-  void visitInputOption(InputOption *p); /* abstract class */
-  void visitInitializedOption(InitializedOption *p);
-  void visitListInputOption(ListInputOption *p);
-  void iterListInputOption(ListInputOption::const_iterator i, ListInputOption::const_iterator j);
   void visitInputDefinition(InputDefinition *p); /* abstract class */
   void visitInputDef(InputDef *p);
   void visitOutputDefinition(OutputDefinition *p); /* abstract class */
@@ -108,11 +103,10 @@ class PrintAbsyn : public Visitor
   void visitChar(Char c);
   void visitString(String s);
   void visitIdent(String s);
-  void visitInitialized(String s);
   void visitVersionToken(String s);
   void visitNumber(String s);
-  void visitOnnxString(String s);
   void visitVariableName(String s);
+  void visitOnnxString(String s);
  protected:
   char *buf_;
   size_t cur_, buf_size;
@@ -201,7 +195,6 @@ class ShowAbsyn : public Visitor
   ~ShowAbsyn(void);
   char *show(Visitable *v);
 
-  void visitInitialized(Initialized *p);
   void visitVersionToken(VersionToken *p);
   void visitNumber(Number *p);
   void visitVariableName(VariableName *p);
@@ -239,10 +232,6 @@ class ShowAbsyn : public Visitor
   void visitDType(DType *p);
   void visitOnnxName(OnnxName *p); /* abstract class */
   void visitNodeName(NodeName *p);
-  void visitInputOption(InputOption *p); /* abstract class */
-  void visitInitializedOption(InitializedOption *p);
-  void visitListInputOption(ListInputOption *p);
-  void iterListInputOption(ListInputOption::const_iterator i, ListInputOption::const_iterator j);
   void visitInputDefinition(InputDefinition *p); /* abstract class */
   void visitInputDef(InputDef *p);
   void visitOutputDefinition(OutputDefinition *p); /* abstract class */
@@ -274,11 +263,10 @@ class ShowAbsyn : public Visitor
   void visitChar(Char c);
   void visitString(String s);
   void visitIdent(String s);
-  void visitInitialized(String s);
   void visitVersionToken(String s);
   void visitNumber(String s);
-  void visitOnnxString(String s);
   void visitVariableName(String s);
+  void visitOnnxString(String s);
  protected:
   char *buf_;
   size_t cur_, buf_size;

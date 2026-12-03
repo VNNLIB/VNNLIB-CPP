@@ -54,7 +54,6 @@ extern yyscan_t grammar__initialize_lexer(FILE * inp);
   char   _char;
   double _double;
   char*  _string;
-  Initialized* _initialized;
   VersionToken* _versiontoken;
   Number* _number;
   VariableName* _variablename;
@@ -68,8 +67,6 @@ extern yyscan_t grammar__initialize_lexer(FILE * inp);
   ListAssertion* listassertion_;
   ElementType* elementtype_;
   OnnxName* onnxname_;
-  InputOption* inputoption_;
-  ListInputOption* listinputoption_;
   InputDefinition* inputdefinition_;
   OutputDefinition* outputdefinition_;
   HiddenDefinition* hiddendefinition_;
@@ -130,13 +127,11 @@ extern int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, yyscan_t scanner);
 %token          _RBRACK         /* ] */
 %token          _KW_and         /* and */
 %token          _KW_or          /* or */
-%token<_string> T_Initialized   /* Initialized */
 %token<_string> T_Number        /* Number */
 %token<_string> T_OnnxString    /* OnnxString */
 %token<_string> T_VariableName  /* VariableName */
 %token<_string> T_VersionToken  /* VersionToken */
 
-%type <_initialized> Initialized
 %type <_versiontoken> VersionToken
 %type <_number> Number
 %type <_variablename> VariableName
@@ -150,8 +145,6 @@ extern int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, yyscan_t scanner);
 %type <listassertion_> ListAssertion
 %type <elementtype_> ElementType
 %type <onnxname_> OnnxName
-%type <inputoption_> InputOption
-%type <listinputoption_> ListInputOption
 %type <inputdefinition_> InputDefinition
 %type <outputdefinition_> OutputDefinition
 %type <hiddendefinition_> HiddenDefinition
@@ -207,12 +200,7 @@ ElementType : VariableName { $$ = new DType($1); }
 ;
 OnnxName : T_OnnxString { $$ = new NodeName($1); }
 ;
-InputOption : Initialized { $$ = new InitializedOption($1); }
-;
-ListInputOption : /* empty */ { $$ = new ListInputOption(); }
-  | ListInputOption InputOption { $1->push_back($2); $$ = $1; }
-;
-InputDefinition : _SYMB_15 VariableName ElementType TensorShape ListInputOption _RPAREN { $$ = new InputDef($2, $3, $4, $5); }
+InputDefinition : _SYMB_15 VariableName ElementType TensorShape _RPAREN { $$ = new InputDef($2, $3, $4); }
 ;
 OutputDefinition : _SYMB_16 VariableName ElementType TensorShape _RPAREN { $$ = new OutputDef($2, $3, $4); }
 ;
@@ -241,8 +229,6 @@ ListNetworkDefinition : NetworkDefinition { $$ = new ListNetworkDefinition(); $$
 Version : _SYMB_21 VersionToken _RPAREN { $$ = new VNNLibVersion($2); }
 ;
 Query : Version ListNetworkDefinition ListAssertion { std::reverse($2->begin(),$2->end()) ; std::reverse($3->begin(),$3->end()) ;$$ = new VNNLibQuery($1, $2, $3); result->query_ = $$; }
-;
-Initialized : T_Initialized { $$ = new Initialized($1, @$.first_line); }
 ;
 VersionToken : T_VersionToken { $$ = new VersionToken($1, @$.first_line); }
 ;

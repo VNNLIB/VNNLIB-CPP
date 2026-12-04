@@ -123,7 +123,7 @@ if(BNFC)
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/PatchGenerated.cmake
         COMMAND ${FLEX_EXECUTABLE} -Pgrammar_ --noline -o${GENERATED_DIR}/Lexer.C ${GENERATED_DIR}/grammar.l
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/PatchGenerated.cmake
-        DEPENDS ${GENERATED_DIR}/grammar.y ${GENERATED_DIR}/grammar.l BNFCGen
+        DEPENDS ${GENERATED_DIR}/grammar.y ${GENERATED_DIR}/grammar.l
         WORKING_DIRECTORY ${GENERATED_DIR}
         COMMENT "Running Bison and Flex and patching generated parser files"
         VERBATIM
@@ -133,6 +133,7 @@ if(BNFC)
     add_custom_target(ParserGen
         DEPENDS ${GENERATED_DIR}/Parser.C ${GENERATED_DIR}/Lexer.C ${GENERATED_DIR}/Bison.H
     )
+    add_dependencies(ParserGen BNFCGen)
 
 else()
     message(STATUS "Skipping BNFC generation as BNFC is not set")

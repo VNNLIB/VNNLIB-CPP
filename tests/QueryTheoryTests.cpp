@@ -171,8 +171,8 @@ void testMultipleNodeComparisonsTheory() {
     (declare-hidden H float32 [1] "hidden")
     (declare-output B float32 [1])
 )
-(assert (<= (+ X[0] X[1]) 0.1))
-(assert (<= Y[0] 0.1))
+(assert (<= (+ X[0] X[1]) 0.125))
+(assert (<= Y[0] 0.125))
 (assert (<= H[0] 0.5))
 (assert (== Y[0] A[0]))
 )";
@@ -195,7 +195,7 @@ void testMultipleNodeComparisonsTheory() {
     (declare-hidden H float32 [1] "hidden")
     (declare-output B float32 [1])
 )
-(assert (<= (+ X[0] Y[0]) 0.1))
+(assert (<= (+ X[0] Y[0]) 0.125))
 (assert (<= H[0] A[1]))
 (assert (== B[0] H[0]))
 )";
@@ -290,6 +290,45 @@ void testElementTypeTheories() {
     assert(parsed->arithmeticComplexityTheory() == vnnlib::query::TArithmeticComplexity::BND);
     assert((parsed->elementTypeTheories() == std::vector<vnnlib::query::TDataType>{vnnlib::query::TDataType::F16, vnnlib::query::TDataType::F32}));
 }
+
+std::string floatQuery(const std::string& type, const std::string& expression) {
+    return "(vnnlib-version <2.0>)\n"
+           "(declare-network test\n"
+           "    (declare-input X " + type + " [1])\n"
+           "    (declare-output Y " + type + " [1])\n"
+           ")\n"
+           "(assert (<= " + expression + "))";
+}
+
+void testFloatConstantPrecision() {
+    assert(query::checkQueryString(floatQuery("float32", "X[0] 0.125")).empty());
+    assert(query::checkQueryString(floatQuery("float32", "0.125 X[0]")).empty());
+    assert(query::checkQueryString(floatQuery("real", "X[0] 0.1")).empty());
+    assert(query::checkQueryString(floatQuery("float32", "X[0] 16777218.0")).empty());
+    assert(query::checkQueryString(floatQuery("float8e4m3fn", "X[0] 448.0")).empty());
+    assert(query::checkQueryString(floatQuery("float4e2m1", "X[0] 0.5")).empty());
+
+    const auto inexactF32 = query::checkQueryString(floatQuery("float32", "X[0] 0.1"));
+    assert(inexactF32.find("UnrepresentableFloatConstant") != std::string::npos);
+    assert(query::checkQueryString(floatQuery("float32", "0.1 X[0]"))
+        .find("UnrepresentableFloatConstant") != std::string::npos);
+    assert(query::checkQueryString(floatQuery("float32", "X[0] 16777217.0"))
+        .find("UnrepresentableFloatConstant") != std::string::npos);
+    assert(query::checkQueryString(floatQuery("float64", "X[0] 0.1"))
+        .find("UnrepresentableFloatConstant") != std::string::npos);
+    assert(query::checkQueryString(floatQuery("float8e4m3fn", "X[0] 480.0"))
+        .find("UnrepresentableFloatConstant") != std::string::npos);
+    assert(query::checkQueryString(floatQuery("float4e2m1", "X[0] 0.25"))
+        .find("UnrepresentableFloatConstant") != std::string::npos);
+
+    bool threw = false;
+    try {
+        (void)query::parseQueryString(floatQuery("float32", "X[0] 0.1"));
+    } catch (const query::VNNLibException&) {
+        threw = true;
+    }
+    assert(threw);
+}
 }
 
 int main() {
@@ -306,4 +345,5 @@ int main() {
     testArithmeticTinyCoefficientProductIsPolynomial();
     testArithmeticNestedComparison();
     testElementTypeTheories();
+    testFloatConstantPrecision();
 }

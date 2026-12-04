@@ -6,6 +6,7 @@ A C++ library for parsing and manipulating neural network queries in the [VNN-LI
 
 Features include:
 - Parsing: Convert a VNN-LIB file or string into a type-checked AST.
+- Type checking: Reject floating-point constants that are not exactly representable in the precision inferred from variables.
 - Manipulations: 
     - Generic traversal of the AST.
     - Conversion of arithmetic expressions into a linear form.

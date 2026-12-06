@@ -43,6 +43,7 @@ enum class ErrorCode {
     ChainedEquivalence,
     MultipleEquivalences,
     UnknownType,
+    UnrepresentableFloatConstant,
 };
 
 enum class WarningCode {
@@ -212,6 +213,11 @@ private:
     std::vector<Diagnostic> warnings;
     std::unordered_map<std::string, NetworkInfo> networks;
     std::string currentNetworkName;
+    std::vector<Number*> pendingFloatConstants;
+
+    void visitComparison(ArithExpr* lhs, ArithExpr* rhs);
+    void validateFloatConstant(const Number* number, TDataType dataType);
+    void validatePendingFloatConstants(TDataType dataType);
 };
 
 } // namespace vnnlib::query

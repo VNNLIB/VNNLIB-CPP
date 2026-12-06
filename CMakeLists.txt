@@ -38,6 +38,9 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin)
 
+# Threads (ProcessRunner uses std::thread; glibc < 2.34 needs -lpthread)
+find_package(Threads REQUIRED)
+
 # Includes
 include_directories(
     ${GENERATED_DIR}
@@ -202,6 +205,8 @@ target_include_directories(VNNLib
         ${GENERATED_DIR}     
 )
 
+target_link_libraries(VNNLib Threads::Threads)
+
 if(UNIX)
     target_link_libraries(VNNLib m)
     target_compile_options(VNNLib PRIVATE -fvisibility=hidden)
@@ -224,6 +229,8 @@ endif()
 
 # Ensure parser generation happens before building executable
 add_dependencies(VNNLibParser BNFCGen ParserGen)
+
+target_link_libraries(VNNLibParser Threads::Threads)
 
 if(UNIX)
     target_link_libraries(VNNLibParser m)
@@ -352,6 +359,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             tests/SolverRunnerTests.cpp
             src/ProcessRunner.cpp
         )
+        target_link_libraries(SolverRunnerTests PRIVATE Threads::Threads)
 
         add_executable(MockProcess
             tests/MockProcess.cpp

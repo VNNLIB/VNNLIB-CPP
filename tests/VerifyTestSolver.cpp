@@ -2,6 +2,11 @@
 #include <string>
 #include <cstdlib>
 
+#ifdef _WIN32
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 int main(int argc, char* argv[]) {
     if (argc < 3 || std::string(argv[1]) != "verify") {
@@ -9,6 +14,61 @@ int main(int argc, char* argv[]) {
     }
 
     std::string query = argv[2];
+
+    if (query == "witness.vnnlib") {
+#ifdef _WIN32
+        if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
+            std::cerr << "Failed to set stdout to binary mode\n";
+            return 1;
+        }
+#endif
+        std::cout << "sat\r\n"
+                  << "A float32 [2, 2]\r\n0.5\r\n0.3\r\n0.4\r\n0.2\r\n"
+                  << "B uint64 [1]\r\n18446744073709551615\r\n"
+                  << "H real []\r\n1.234567890123456789\r\n"
+                  << "Y int32 [1,2]\r\n-1\r\n2\r\n";
+        return 0;
+    }
+
+    if (query == "truncated.vnnlib") {
+        std::cout << "sat\nA float32 [2]\n0.5\nY float32 []\n";
+        return 0;
+    }
+
+    if (query == "missing-value.vnnlib") {
+        std::cout << "sat\nA float32 [2]\n0.5\n";
+        return 0;
+    }
+
+    if (query == "bad-shape.vnnlib") {
+        std::cout << "sat\nA float32 [2,]\n0.5\n";
+        return 0;
+    }
+
+    if (query == "zero-dimension.vnnlib") {
+        std::cout << "sat\nA float32 [0]\n";
+        return 0;
+    }
+
+    if (query == "overflow-shape.vnnlib") {
+        std::cout << "sat\nA float32 [9223372036854775807,3]\n";
+        return 0;
+    }
+
+    if (query == "bad-type.vnnlib") {
+        std::cout << "sat\nA invalid []\n1\n";
+        return 0;
+    }
+
+    if (query == "duplicate.vnnlib") {
+        std::cout << "sat\nA float32 []\n1\nA float32 []\n2\n";
+        return 0;
+    }
+
+    if (query == "nonsat-extra.vnnlib") {
+        std::cout << "unsat\nA float32 []\n1\n";
+        return 0;
+    }
 
     if (query == "sat.vnnlib") {
         std::cout << "sat\n";
@@ -42,7 +102,7 @@ int main(int argc, char* argv[]) {
 
     if (query == "stderr.vnnlib") {
         std::cerr << "solver warning\n";
-        std::cout << "sat\n";
+        std::cout << "sat\nX float32 []\n1\n";
         return 0;
     }
 
@@ -74,7 +134,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        std::cout << (networkFound && timeoutFound ? "sat\n" : "invalid\n");
+        std::cout << (networkFound && timeoutFound ? "sat\nX float32 []\n1" : "invalid\n");
         return 0;
     }
 

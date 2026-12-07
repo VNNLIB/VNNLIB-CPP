@@ -4,7 +4,9 @@
 #include <vector>
 #include <sstream>
 #include <algorithm>
-#include "ProcessRunner.h"
+#include <charconv>
+#include <limits>
+#include <unordered_set>
 
 
 namespace {
@@ -201,7 +203,9 @@ std::vector<std::string> parseSupportList(
 
 
 //Parse element type
-vnnlib::query::TDataType parseElementType(const std::string& value)
+vnnlib::query::TDataType parseElementType(
+    const std::string& value,
+    const std::string& errorMessage = "Malformed element type support output")
 {
     if (value == "real") return vnnlib::query::TDataType::Real;
     if (value == "float16") return vnnlib::query::TDataType::F16;
@@ -225,7 +229,7 @@ vnnlib::query::TDataType parseElementType(const std::string& value)
     if (value == "complex128") return vnnlib::query::TDataType::C128;
     if (value == "bool") return vnnlib::query::TDataType::Bool;
 
-    throw vnnlib::query::VNNLibException("Malformed element type support output");
+    throw vnnlib::query::VNNLibException(errorMessage);
 }
 
 //Parse element type list
@@ -457,6 +461,104 @@ vnnlib::solver::VerificationResult parseVerificationResult(
 
     throw vnnlib::query::VNNLibException("Malformed solver output: "+ result);
 }
+
+bool validVariableName(const std::string& name)
+{
+    const auto letter = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    };
+    if (name.empty() || !letter(name.front())) return false;
+    return std::all_of(name.begin() + 1, name.end(), [&](char c) {
+        return letter(c) || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+
+std::string trimWhitespace(const std::string& text)
+{
+    const auto first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
+bool looksLikeAssignmentHeader(const std::string& line)
+{
+    std::istringstream stream(line);
+    std::string name, type, shape;
+    if (!(stream >> name >> type) || !validVariableName(name)) return false;
+    std::getline(stream, shape);
+    shape = trimWhitespace(shape);
+    return shape.size() >= 2 && shape.front() == '[' && shape.back() == ']';
+}
+
+vnnlib::solver::VerificationResponse parseVerificationResponse(
+    const std::string& output)
+{
+    using namespace vnnlib::solver;
+    const std::string error = "Malformed solver assignment output";
+    const VerificationResult status = parseVerificationResult(output);
+    const std::vector<std::string> lines = splitLines(output);
+    if (status != VerificationResult::Sat) {
+        if (lines.size() != 1) {
+            throw vnnlib::query::VNNLibException(error);
+        }
+        return {status, std::nullopt};
+    }
+
+    std::vector<TensorAssignment> assignments;
+    std::unordered_set<std::string> names;
+    size_t index = 1;
+    while (index < lines.size()) {
+        std::istringstream header(lines[index++]);
+        std::string name, type, shapeText;
+        if (!(header >> name >> type) || !validVariableName(name) ||
+            !names.insert(name).second) {
+            throw vnnlib::query::VNNLibException(error);
+        }
+        std::getline(header, shapeText);
+        shapeText = trimWhitespace(shapeText);
+        if (shapeText.size() < 2 || shapeText.front() != '[' || shapeText.back() != ']') {
+            throw vnnlib::query::VNNLibException(error);
+        }
+
+        TensorAssignment assignment{name, parseElementType(type, error), {}, {}};
+        const std::string dimensions = shapeText.substr(1, shapeText.size() - 2);
+        size_t count = 1;
+        if (!trimWhitespace(dimensions).empty()) {
+            size_t start = 0;
+            while (true) {
+                const size_t comma = dimensions.find(',', start);
+                const std::string dimension = trimWhitespace(dimensions.substr(start, comma - start));
+                int64_t value = 0;
+                const auto parsed = std::from_chars(
+                    dimension.data(), dimension.data() + dimension.size(), value);
+                if (dimension.empty() || parsed.ec != std::errc{} ||
+                    parsed.ptr != dimension.data() + dimension.size() || value <= 0 ||
+                    static_cast<uint64_t>(value) > std::numeric_limits<size_t>::max() / count) {
+                    throw vnnlib::query::VNNLibException(error);
+                }
+                assignment.shape.push_back(value);
+                count *= static_cast<size_t>(value);
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+        }
+        if (count > lines.size() - index) {
+            throw vnnlib::query::VNNLibException(error);
+        }
+        for (size_t i = 0; i < count; ++i) {
+            if (trimWhitespace(lines[index]).empty() || looksLikeAssignmentHeader(lines[index])) {
+                throw vnnlib::query::VNNLibException(error);
+            }
+            assignment.values.push_back(lines[index++]);
+        }
+        assignments.push_back(std::move(assignment));
+    }
+    if (assignments.empty()) {
+        throw vnnlib::query::VNNLibException(error);
+    }
+    return {status, std::move(assignments)};
+}
+
 }
 
 
@@ -467,21 +569,17 @@ Solver::Solver(const std::string& executable)
 }
 
 
-VerificationResult Solver::verify(
+VerificationResponse Solver::verify(
     const std::string& query,
     const std::unordered_map<std::string, std::string>& networks,
     std::optional<int> timeout)
 {
-    std::vector<std::string> arguments =
-        buildVerifyArguments(query, networks, timeout);
-
-    ProcessResult result = runProcess(executable_, arguments);
-
+    const auto arguments = buildVerifyArguments(query, networks, timeout);
+    const ProcessResult result = runProcess(executable_, arguments);
     if (!result.exitedNormally || !result.exitCode.has_value() || result.exitCode.value() != 0) {
         throw vnnlib::query::VNNLibException("Solver process failed");
     }
-
-    return parseVerificationResult(result.stdoutText);
+    return parseVerificationResponse(result.stdoutText);
 }
 
 OpsetRange Solver::supportsOnnxOpsetVersions()

@@ -7,19 +7,6 @@
 using vnnlib::solver::Solver;
 using vnnlib::solver::VerificationResult;
 
-bool checkResult(
-    Solver& solver,
-    const std::string& query,
-    VerificationResult expected)
-{
-    if (solver.verify(query, {}) != expected) {
-        std::cerr << "Unexpected result for " << query << '\n';
-        return false;
-    }
-
-    return true;
-}
-
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         std::cerr << "Expected test solver path\n";
@@ -28,27 +15,59 @@ int main(int argc, char* argv[]) {
 
     Solver solver(argv[1]);
 
-    if (!checkResult(solver, "sat.vnnlib", VerificationResult::Sat)) {
+    const auto response = solver.verify("witness.vnnlib", {});
+    if (response.status != VerificationResult::Sat || !response.assignments ||
+        response.assignments->size() != 4) {
+        std::cerr << "Missing SAT assignments\n";
+        return 1;
+    }
+    const auto& assignments = *response.assignments;
+    if (assignments[0].name != "A" || assignments[0].dtype != vnnlib::query::TDataType::F32 ||
+        assignments[0].shape != vnnlib::query::Shape({2, 2}) ||
+        assignments[0].values != std::vector<std::string>({"0.5", "0.3", "0.4", "0.2"}) ||
+        assignments[1].dtype != vnnlib::query::TDataType::U64 ||
+        assignments[1].values != std::vector<std::string>({"18446744073709551615"}) ||
+        assignments[2].name != "H" || assignments[2].dtype != vnnlib::query::TDataType::Real ||
+        !assignments[2].shape.empty() ||
+        assignments[2].values != std::vector<std::string>({"1.234567890123456789"}) ||
+        assignments[3].name != "Y" || assignments[3].shape != vnnlib::query::Shape({1, 2}) ||
+        assignments[3].values != std::vector<std::string>({"-1", "2"})) {
+        std::cerr << "Incorrect SAT assignments\n";
         return 1;
     }
 
-    if (!checkResult(solver, "unsat.vnnlib", VerificationResult::Unsat)) {
-        return 1;
+    for (const auto& test : std::vector<std::pair<std::string, VerificationResult>>{
+             {"unsat.vnnlib", VerificationResult::Unsat},
+             {"unknown.vnnlib", VerificationResult::Unknown},
+             {"timed-out.vnnlib", VerificationResult::TimedOut}}) {
+        const auto result = solver.verify(test.first, {});
+        if (result.status != test.second || result.assignments) {
+            std::cerr << "Unexpected non-SAT response for " << test.first << '\n';
+            return 1;
+        }
     }
 
-    if (!checkResult(solver, "unknown.vnnlib", VerificationResult::Unknown)) {
-        return 1;
+    for (const auto& query : {"sat.vnnlib", "extra.vnnlib", "truncated.vnnlib",
+                              "missing-value.vnnlib", "bad-shape.vnnlib",
+                              "zero-dimension.vnnlib", "overflow-shape.vnnlib",
+                              "bad-type.vnnlib", "duplicate.vnnlib",
+                              "nonsat-extra.vnnlib"}) {
+        bool thrown = false;
+        try {
+            solver.verify(query, {});
+        } catch (const vnnlib::query::VNNLibException&) {
+            thrown = true;
+        }
+        if (!thrown) {
+            std::cerr << "Malformed assignment did not throw for " << query << '\n';
+            return 1;
+        }
     }
 
-    if (!checkResult(solver, "timed-out.vnnlib", VerificationResult::TimedOut)) {
-        return 1;
-    }
-
-    if (!checkResult(solver, "extra.vnnlib", VerificationResult::Sat)) {
-        return 1;
-    }
-
-    if (!checkResult(solver, "stderr.vnnlib", VerificationResult::Sat)) {
+    const auto stderrResult = solver.verify("stderr.vnnlib", {});
+    if (stderrResult.status != VerificationResult::Sat || !stderrResult.assignments ||
+        stderrResult.assignments->size() != 1) {
+        std::cerr << "Solver warning affected verification result\n";
         return 1;
     }
 
@@ -97,9 +116,11 @@ int main(int argc, char* argv[]) {
         {"N", "model.onnx"}
     };
 
-    if (solver.verify("arguments.vnnlib", networks, 60) !=
-        VerificationResult::Sat) {
-        std::cerr << "Verify arguments were not forwarded correctly\n";
+    const auto argumentsResult = solver.verify("arguments.vnnlib", networks, 60);
+    if (argumentsResult.status != VerificationResult::Sat || !argumentsResult.assignments ||
+        argumentsResult.assignments->size() != 1 ||
+        argumentsResult.assignments->front().values != std::vector<std::string>({"1"})) {
+        std::cerr << "Verify did not forward arguments\n";
         return 1;
     }
 

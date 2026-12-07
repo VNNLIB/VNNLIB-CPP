@@ -21,13 +21,29 @@ to regenerate the parser if you are not on a Linux system.
 
 ## Basic Usage
 
+`vnnlib::query::parseQueryFile` can be used to parse a VNN-LIB query into a structured Abstract Syntax Tree (AST) that can then be traversed.
 ```cpp
 #include "VNNLib.h"
 
-TQuery* query = parseQueryFile(std::string path);
+TQuery* query = vnnlib::query::parseQueryFile(std::string path);
 
-for (auto assertion : query.assertions) {
+for (const auto& assertion : query->assertions) {
     ...
+}
+```
+
+`vnnlib::solver::Solver::verify` can be used to invoke a solver, and returns the verification status and, for SAT, the assignments in the order printed by the solver.
+For example:
+
+```cpp
+#include "Solver.h"
+
+vnnlib::solver::Solver solver("my-solver");
+auto result = solver.verify("query.vnnlib", {{"N", "model.onnx"}});
+if (result.assignments) {
+    for (const auto& tensor : *result.assignments) {
+        // Use tensor.name, tensor.dtype, tensor.shape and tensor.values.
+    }
 }
 ```
 
@@ -35,7 +51,8 @@ for (auto assertion : query.assertions) {
 
 | VNNLIB-C++ version | VNNLIB version |
 | --- | --- |
-| v1.0 | v2.0 to v2.1 |
-| v1.0.1 | v2.0 to v2.1 |
+| v1.2 | v2.0 to v2.1 |
 | v1.1 | v2.0 to v2.1 |
+| v1.0.1 | v2.0 to v2.1 |
+| v1.0 | v2.0 to v2.1 |
 

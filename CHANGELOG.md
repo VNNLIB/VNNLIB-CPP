@@ -1,6 +1,10 @@
+# Version 1.2
+
+* Updated the `vnnlib::solver::Solver::verify` method to return the SAT assignment when available.
+
 # Version 1.1
 
-* Moved the C++ Query API into the `vnnlib::query` namespace. Existing global names remain available for backwards compatibility and are marked `[[deprecated]]`.
+* Moved the Query API into the `vnnlib::query` namespace. Existing global names remain available for backwards compatibility and are marked `[[deprecated]]`.
 
 * Added new API for interacting with solvers in the `vnnlib::solver` namespace.
 

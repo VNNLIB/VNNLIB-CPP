@@ -17,6 +17,18 @@ enum class VerificationResult {
     TimedOut
 };
 
+struct VNNLIB_API TensorAssignment {
+    std::string name;
+    vnnlib::query::TDataType dtype;
+    vnnlib::query::Shape shape;
+    std::vector<std::string> values;
+};
+
+struct VNNLIB_API VerificationResponse {
+    VerificationResult status;
+    std::optional<std::vector<TensorAssignment>> assignments;
+};
+
 enum class HiddenNodeTheory {
     NH,
     H
@@ -77,7 +89,7 @@ class VNNLIB_API Solver {
     public:
     explicit Solver(const std::string& executable);
 
-    VerificationResult verify(
+    VerificationResponse verify(
     const std::string& query,
     const std::unordered_map<std::string, std::string>& networks,
     std::optional<int> timeout = std::nullopt);

@@ -2,6 +2,8 @@
 
 * Updated the `vnnlib::solver::Solver::verify` method to return the SAT assignment when available.
 
+* Fixed `vnnlib::solver::Solver` methods interfering with each other, and with other child processes, when called concurrently from multiple threads.
+
 # Version 1.1
 
 * Moved the Query API into the `vnnlib::query` namespace. Existing global names remain available for backwards compatibility and are marked `[[deprecated]]`.

@@ -1,7 +1,10 @@
 #include "Error.hpp"
 #include "ProcessRunner.h"
+#include <atomic>
 #include <iostream>
 #include <optional>
+#include <thread>
+#include <vector>
 
 #ifdef _WIN32
     const std::string newline = "\r\n";
@@ -59,4 +62,27 @@ int main(int argc, char *argv[]) {
 
     res = vnnlib::solver::runProcess(process, {"100", "these", "are", "arguments"});
     if (!checkResult("This is a test processthese are arguments " + newline, "This is some error text", 100, true)) return 1;
+
+    // Concurrent calls must each see only their own child's output and exit code
+    std::atomic<bool> concurrentFailure{false};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; t++) {
+        threads.emplace_back([&, t]() {
+            const int exitCode = t + 2;
+            const std::string marker = "thread" + std::to_string(t);
+            for (int i = 0; i < 25; i++) {
+                ProcessResult r = vnnlib::solver::runProcess(process, {std::to_string(exitCode), marker});
+                if (!r.exitedNormally || r.exitCode != exitCode ||
+                    r.stdoutText != "This is a test process" + marker + " " + newline ||
+                    r.stderrText != "This is some error text") {
+                    concurrentFailure = true;
+                }
+            }
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    if (concurrentFailure) {
+        std::cerr << "Concurrent runProcess calls returned another call's result\n";
+        return 1;
+    }
 }

@@ -2,6 +2,11 @@
 #include <string>
 #include <cstdlib>
 
+#ifdef _WIN32
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 int main(int argc, char* argv[]) {
     if (argc < 3 || std::string(argv[1]) != "verify") {
@@ -11,6 +16,12 @@ int main(int argc, char* argv[]) {
     std::string query = argv[2];
 
     if (query == "witness.vnnlib") {
+#ifdef _WIN32
+        if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
+            std::cerr << "Failed to set stdout to binary mode\n";
+            return 1;
+        }
+#endif
         std::cout << "sat\r\n"
                   << "A float32 [2, 2]\r\n0.5\r\n0.3\r\n0.4\r\n0.2\r\n"
                   << "B uint64 [1]\r\n18446744073709551615\r\n"

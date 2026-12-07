@@ -4,6 +4,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "Error.hpp"
 #include "TypedAST.h"
 #include "VNNLibExport.h"
 
@@ -81,6 +82,47 @@ struct VNNLIB_API OperatorSupport {
     std::vector<vnnlib::query::TDataType> elementTypes;
 };
 
+
+// The ways in which running a solver can fail
+enum class SolverErrorKind {
+    // The solver could not be started, e.g. because the executable does not exist
+    LaunchFailed,
+    // The solver was terminated by a signal (POSIX only), e.g. SIGKILL when it runs out of memory
+    TerminatedBySignal,
+    // The solver exited with a non-zero exit code
+    ExitedWithError,
+    // The solver's output does not follow the VNN-LIB solver interface
+    OutputMalformed
+};
+
+// Everything known about a failed solver run
+struct VNNLIB_API SolverErrorDetails {
+    SolverErrorKind kind;
+    // A short description of what went wrong, without the context below
+    std::string reason;
+    // The command that was run, to allow the failure to be reproduced
+    std::string executable;
+    std::vector<std::string> arguments;
+    // Everything the solver printed (empty for LaunchFailed)
+    std::string stdoutText;
+    std::string stderrText;
+    // ExitedWithError: the exit code (on Windows, crashes are reported as NTSTATUS exit codes)
+    std::optional<int> exitCode;
+    // TerminatedBySignal: the signal number
+    std::optional<int> signal;
+    // OutputMalformed: the 1-based line of stdout at fault, if a particular line is at fault
+    std::optional<size_t> outputLine;
+};
+
+// Thrown by every `Solver` method when the solver could not be run or its output could not be understood
+class VNNLIB_API SolverException : public vnnlib::query::VNNLibException {
+private:
+    SolverErrorDetails details_;
+public:
+    explicit SolverException(SolverErrorDetails details);
+    SolverErrorKind kind() const { return details_.kind; }
+    const SolverErrorDetails& details() const { return details_; }
+};
 
 class VNNLIB_API Solver {
     private:

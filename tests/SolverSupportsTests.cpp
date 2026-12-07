@@ -1,5 +1,6 @@
 #include "Error.hpp"
 #include "Solver.h"
+#include "SolverErrorTestUtils.h"
 #include <iostream>
 #include <string>
 #include <vector>
@@ -181,6 +182,18 @@ int main(int argc, char* argv[]) {
 
     if (!crashThrown) {
         std::cerr << "Abnormal supports termination did not throw VNNLibException\n";
+        return 1;
+    }
+
+    using vnnlib::solver::SolverErrorKind;
+    if (!expectSolverError("supports opset count", [&]() { edgeSolver.supportsOnnxOpsetVersions(); },
+            SolverErrorKind::OutputMalformed, std::nullopt,
+            {"expected 2 lines (the minimum and maximum supported ONNX opset versions) but found 1"}) ||
+        !expectSolverError("supports operator type", [&]() { edgeSolver.supportsOnnxOperators(); },
+            SolverErrorKind::OutputMalformed, 1, {"unknown element type 'unknown-type'"}) ||
+        !expectSolverError("supports exit code", [&]() { edgeSolver.supportsOptimisedDisjunctiveReasoning(); },
+            SolverErrorKind::ExitedWithError, std::nullopt,
+            {"exited with code 7", "Command: ", "supports --optimised-disjunctive-reasoning"})) {
         return 1;
     }
 

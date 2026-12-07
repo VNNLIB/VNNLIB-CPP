@@ -1,6 +1,7 @@
 #include "ProcessRunner.h"
 #include <initializer_list>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 
 using namespace vnnlib::solver;
@@ -116,6 +117,7 @@ using namespace vnnlib::solver;
             &si.StartupInfo,
             &pi
         );
+        const DWORD launchError = success ? 0 : GetLastError();
         DeleteProcThreadAttributeList(attributeList);
 
         // Close the write handles from the parent
@@ -133,7 +135,9 @@ using namespace vnnlib::solver;
         result.stdoutText = stdoutText;
         result.stderrText = stderrText;
 
-        if (success) {
+        if (!success) {
+            result.launchError = std::system_category().message(static_cast<int>(launchError));
+        } else {
             WaitForSingleObject(pi.hProcess, INFINITE);
 
             // Check if the program exited normally
@@ -250,9 +254,10 @@ using namespace vnnlib::solver;
         vnnlib::solver::ProcessResult result;
         result.exitedNormally = false;
 
-        // If the process could not be started (e.g. the executable was not found) report abnormal termination
+        // If the process could not be started (e.g. the executable was not found) report why
         if (spawnError != 0) {
             closeFds({stdout_pipe[0], stderr_pipe[0]});
+            result.launchError = std::system_category().message(spawnError);
             return result;
         }
 
@@ -281,6 +286,8 @@ using namespace vnnlib::solver;
         if (WIFEXITED(status)) {
             result.exitedNormally = true;
             result.exitCode = WEXITSTATUS(status);
+        } else if (WIFSIGNALED(status)) {
+            result.signal = WTERMSIG(status);
         }
 
         return result;

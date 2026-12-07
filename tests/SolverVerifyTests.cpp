@@ -1,7 +1,10 @@
 #include "Error.hpp"
 #include "Solver.h"
+#include "SolverErrorTestUtils.h"
+#include <csignal>
 #include <iostream>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 
 using vnnlib::solver::Solver;
@@ -135,6 +138,72 @@ int main(int argc, char* argv[]) {
     if (!malformedThrown) {
         std::cerr << "Malformed output did not throw VNNLibException\n";
         return 1;
+    }
+
+    // Each failure is reported as a SolverException with the details needed to diagnose it
+    using vnnlib::solver::SolverErrorDetails;
+    using vnnlib::solver::SolverErrorKind;
+    const auto verify = [&](const std::string& query) {
+        return [&solver, query]() { solver.verify(query, {}); };
+    };
+
+    SolverErrorDetails details;
+    if (!expectSolverError("missing executable", [&]() { missingSolver.verify("query.vnnlib", {}); },
+            SolverErrorKind::LaunchFailed, std::nullopt,
+            {"Could not start solver 'definitely-not-a-real-vnnlib-solver'",
+             "Command: definitely-not-a-real-vnnlib-solver verify query.vnnlib"})) {
+        return 1;
+    }
+
+    if (!expectSolverError("non-zero exit with stderr", verify("nonzero-stderr.vnnlib"),
+            SolverErrorKind::ExitedWithError, std::nullopt,
+            {"exited with code 3", "Solver stderr:\n    licence check failed"}, &details) ||
+        details.exitCode != 3 || details.stderrText.find("licence check failed") == std::string::npos ||
+        details.stdoutText.find("starting") == std::string::npos ||
+        details.arguments != std::vector<std::string>({"verify", "nonzero-stderr.vnnlib"})) {
+        std::cerr << "Non-zero exit details were incorrect\n";
+        return 1;
+    }
+
+    if (!expectSolverError("non-zero exit with only stdout", verify("nonzero-stdout.vnnlib"),
+            SolverErrorKind::ExitedWithError, std::nullopt,
+            {"exited with code 2", "Solver stdout:\n    error: network N not found"})) {
+        return 1;
+    }
+
+#ifndef _WIN32
+    if (!expectSolverError("crash", verify("crash.vnnlib"),
+            SolverErrorKind::TerminatedBySignal, std::nullopt,
+            {"terminated by signal", "(SIGABRT)", "bug in the solver"}, &details) ||
+        details.signal != SIGABRT) {
+        std::cerr << "Crash details were incorrect\n";
+        return 1;
+    }
+#else
+    if (!expectSolverError("crash", verify("crash.vnnlib"), SolverErrorKind::ExitedWithError)) {
+        return 1;
+    }
+#endif
+
+    const std::vector<std::tuple<std::string, std::optional<size_t>, std::string>> malformed = {
+        {"malformed.vnnlib", 1, "expected 'sat', 'unsat', 'unknown' or 'timed-out' but found 'invalid'"},
+        {"sat.vnnlib", std::nullopt, "expected an assignment after 'sat' but the output ended"},
+        {"extra.vnnlib", 2, "expected the shape of 'extra' to be of the form [d1, d2, ...] but found ''"},
+        {"truncated.vnnlib", 4, "expected 2 value(s) for 'A' [2] but found the next assignment after 1"},
+        {"missing-value.vnnlib", std::nullopt, "expected 2 value(s) for 'A' [2] but the output ended after 1"},
+        {"bad-shape.vnnlib", 2, "invalid dimension '' in the shape of 'A'"},
+        {"zero-dimension.vnnlib", 2, "dimensions must be positive but the shape of 'A' contains 0"},
+        {"overflow-shape.vnnlib", 2, "the shape of 'A' has too many elements"},
+        {"bad-type.vnnlib", 2, "unknown element type 'invalid'"},
+        {"duplicate.vnnlib", 4, "duplicate assignment for 'A'"},
+        {"nonsat-extra.vnnlib", 2, "unexpected output after 'unsat'"},
+    };
+    for (const auto& [query, line, reason] : malformed) {
+        if (!expectSolverError(query, verify(query), SolverErrorKind::OutputMalformed, line,
+                {reason, "Command: "}, &details) ||
+            details.reason != reason) {
+            return 1;
+        }
     }
 
     std::cout << "Solver verify tests passed\n";

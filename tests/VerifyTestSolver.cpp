@@ -111,6 +111,17 @@ int main(int argc, char* argv[]) {
         return 7;
     }
 
+    if (query == "nonzero-stderr.vnnlib") {
+        std::cout << "starting\n";
+        std::cerr << "licence check failed\n";
+        return 3;
+    }
+
+    if (query == "nonzero-stdout.vnnlib") {
+        std::cout << "error: network N not found\n";
+        return 2;
+    }
+
     if (query == "crash.vnnlib") {
         std::cout << "sat\n" << std::flush;
         std::abort();

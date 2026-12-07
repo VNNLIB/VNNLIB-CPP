@@ -5,8 +5,13 @@
 #include <sstream>
 #include <algorithm>
 #include <charconv>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
 #include <limits>
+#include <stdexcept>
 #include <unordered_set>
+#include <utility>
 
 
 namespace {
@@ -63,39 +68,60 @@ std::vector<std::string> splitLines(const std::string& output)
 }
 
 
+// Thrown by the output parsers. Converted into a SolverException, with the details of the solver run, by `runSolver`.
+class MalformedOutput : public std::runtime_error {
+public:
+    std::optional<size_t> line;
 
-//Parse integer
+    explicit MalformedOutput(const std::string& reason, std::optional<size_t> line = std::nullopt)
+        : std::runtime_error(reason), line(line) {}
+};
+
+std::string quote(const std::string& text)
+{
+    return "'" + text + "'";
+}
+
+void expectLineCount(
+    const std::vector<std::string>& lines,
+    size_t expected,
+    const std::string& description)
+{
+    if (lines.size() != expected) {
+        throw MalformedOutput(
+            "expected " + std::to_string(expected) + " lines (" + description + ") but found " +
+            std::to_string(lines.size()));
+    }
+}
+
+//Parse non-negative integer
 int parseInteger(
     const std::string& value,
-    const std::string& errorMessage)
+    const std::string& errorMessage,
+    size_t line)
 {
-    if (value.empty()) {
-        throw vnnlib::query::VNNLibException(errorMessage);
+    int result = 0;
+    const auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
+    const bool digitsOnly = !value.empty() &&
+        std::all_of(value.begin(), value.end(), [](char c) { return c >= '0' && c <= '9'; });
+    if (!digitsOnly || parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) {
+        throw MalformedOutput(errorMessage, line);
     }
-
-    for (char character : value) {
-        if (character < '0' || character > '9') {
-            throw vnnlib::query::VNNLibException(errorMessage);
-        }
-    }
-
-    try {
-        return std::stoi(value);
-    } catch (...) {
-        throw vnnlib::query::VNNLibException(errorMessage);
-    }
+    return result;
 }
 
 //Parse semantic version
 vnnlib::solver::SemanticVersion parseSemanticVersion(
-    const std::string& value)
+    const std::string& value,
+    size_t line)
 {
-    const std::string errorMessage = "Malformed version range output";
+    const std::string errorMessage =
+        "expected a version of the form MAJOR.MINOR[.PATCH] but found " + quote(value);
 
     size_t firstDot = value.find('.');
 
     if (firstDot == std::string::npos) {
-        throw vnnlib::query::VNNLibException(errorMessage);
+        throw MalformedOutput(errorMessage, line);
     }
 
     std::string majorText = value.substr(0, firstDot);
@@ -110,7 +136,7 @@ vnnlib::solver::SemanticVersion parseSemanticVersion(
     }
 
     if (minorEnd == minorStart) {
-        throw vnnlib::query::VNNLibException(errorMessage);
+        throw MalformedOutput(errorMessage, line);
     }
 
     std::string minorText =
@@ -130,12 +156,12 @@ vnnlib::solver::SemanticVersion parseSemanticVersion(
         }
 
         if (patchEnd == patchStart) {
-            throw vnnlib::query::VNNLibException(errorMessage);
+            throw MalformedOutput(errorMessage, line);
         }
 
         patch = parseInteger(
             value.substr(patchStart, patchEnd - patchStart),
-            errorMessage);
+            errorMessage, line);
 
         extra = value.substr(patchEnd);
     } else {
@@ -143,8 +169,8 @@ vnnlib::solver::SemanticVersion parseSemanticVersion(
     }
 
     return {
-        parseInteger(majorText, errorMessage),
-        parseInteger(minorText, errorMessage),
+        parseInteger(majorText, errorMessage, line),
+        parseInteger(minorText, errorMessage, line),
         patch,
         extra
     };
@@ -155,14 +181,11 @@ vnnlib::solver::VersionRange parseVersionRange(
     const std::string& output)
 {
     std::vector<std::string> lines = splitLines(output);
-
-    if (lines.size() != 2 || lines[0].empty() || lines[1].empty()) {
-        throw vnnlib::query::VNNLibException("Malformed version range output");
-    }
+    expectLineCount(lines, 2, "the minimum and maximum supported VNN-LIB versions");
 
     return {
-        parseSemanticVersion(lines[0]),
-        parseSemanticVersion(lines[1])
+        parseSemanticVersion(lines[0], 1),
+        parseSemanticVersion(lines[1], 2)
     };
 }
 
@@ -171,15 +194,15 @@ vnnlib::solver::OpsetRange parseOpsetRange(
     const std::string& output)
 {
     std::vector<std::string> lines = splitLines(output);
+    expectLineCount(lines, 2, "the minimum and maximum supported ONNX opset versions");
 
-    if (lines.size() != 2 || lines[0].empty() || lines[1].empty()) {
-        throw vnnlib::query::VNNLibException("Malformed opset range output");
-    }
-
-    return {
-        parseInteger(lines[0], "Malformed opset range output"),
-        parseInteger(lines[1], "Malformed opset range output")
+    const auto opset = [&](size_t index) {
+        return parseInteger(
+            lines[index],
+            "expected an ONNX opset version but found " + quote(lines[index]),
+            index + 1);
     };
+    return {opset(0), opset(1)};
 }
 
 
@@ -190,9 +213,9 @@ std::vector<std::string> parseSupportList(
 {
     std::vector<std::string> lines = splitLines(output);
 
-    for (const std::string& line : lines) {
-        if (line.empty()) {
-            throw vnnlib::query::VNNLibException("Malformed support list output");
+    for (size_t i = 0; i < lines.size(); i++) {
+        if (lines[i].empty()) {
+            throw MalformedOutput("unexpected empty line", i + 1);
         }
     }
 
@@ -205,31 +228,38 @@ std::vector<std::string> parseSupportList(
 //Parse element type
 vnnlib::query::TDataType parseElementType(
     const std::string& value,
-    const std::string& errorMessage = "Malformed element type support output")
+    size_t line)
 {
-    if (value == "real") return vnnlib::query::TDataType::Real;
-    if (value == "float16") return vnnlib::query::TDataType::F16;
-    if (value == "float32") return vnnlib::query::TDataType::F32;
-    if (value == "float64") return vnnlib::query::TDataType::F64;
-    if (value == "bfloat16") return vnnlib::query::TDataType::BF16;
-    if (value == "float8e4m3fn") return vnnlib::query::TDataType::F8E4M3FN;
-    if (value == "float8e5m2") return vnnlib::query::TDataType::F8E5M2;
-    if (value == "float8e4m3fnuz") return vnnlib::query::TDataType::F8E4M3FNUZ;
-    if (value == "float8e5m2fnuz") return vnnlib::query::TDataType::F8E5M2FNUZ;
-    if (value == "float4e2m1") return vnnlib::query::TDataType::F4E2M1;
-    if (value == "int8") return vnnlib::query::TDataType::I8;
-    if (value == "int16") return vnnlib::query::TDataType::I16;
-    if (value == "int32") return vnnlib::query::TDataType::I32;
-    if (value == "int64") return vnnlib::query::TDataType::I64;
-    if (value == "uint8") return vnnlib::query::TDataType::U8;
-    if (value == "uint16") return vnnlib::query::TDataType::U16;
-    if (value == "uint32") return vnnlib::query::TDataType::U32;
-    if (value == "uint64") return vnnlib::query::TDataType::U64;
-    if (value == "complex64") return vnnlib::query::TDataType::C64;
-    if (value == "complex128") return vnnlib::query::TDataType::C128;
-    if (value == "bool") return vnnlib::query::TDataType::Bool;
+    using vnnlib::query::TDataType;
+    static const std::pair<const char*, TDataType> elementTypes[] = {
+        {"real", TDataType::Real},
+        {"float16", TDataType::F16},
+        {"float32", TDataType::F32},
+        {"float64", TDataType::F64},
+        {"bfloat16", TDataType::BF16},
+        {"float8e4m3fn", TDataType::F8E4M3FN},
+        {"float8e5m2", TDataType::F8E5M2},
+        {"float8e4m3fnuz", TDataType::F8E4M3FNUZ},
+        {"float8e5m2fnuz", TDataType::F8E5M2FNUZ},
+        {"float4e2m1", TDataType::F4E2M1},
+        {"int8", TDataType::I8},
+        {"int16", TDataType::I16},
+        {"int32", TDataType::I32},
+        {"int64", TDataType::I64},
+        {"uint8", TDataType::U8},
+        {"uint16", TDataType::U16},
+        {"uint32", TDataType::U32},
+        {"uint64", TDataType::U64},
+        {"complex64", TDataType::C64},
+        {"complex128", TDataType::C128},
+        {"bool", TDataType::Bool},
+    };
 
-    throw vnnlib::query::VNNLibException(errorMessage);
+    for (const auto& [name, type] : elementTypes) {
+        if (value == name) return type;
+    }
+
+    throw MalformedOutput("unknown element type " + quote(value), line);
 }
 
 //Parse element type list
@@ -239,8 +269,8 @@ std::vector<vnnlib::query::TDataType> parseElementTypes(
     std::vector<std::string> values = parseSupportList(output);
     std::vector<vnnlib::query::TDataType> elementTypes;
 
-    for (const std::string& value : values) {
-        elementTypes.push_back(parseElementType(value));
+    for (size_t i = 0; i < values.size(); i++) {
+        elementTypes.push_back(parseElementType(values[i], i + 1));
     }
 
     return elementTypes;
@@ -251,10 +281,7 @@ std::vector<vnnlib::query::TDataType> parseElementTypes(
 bool parseSupportBoolean(const std::string& output)
 {
     std::vector<std::string> lines = splitLines(output);
-
-    if (lines.size() != 1) {
-        throw vnnlib::query::VNNLibException("Malformed boolean support output");
-    }
+    expectLineCount(lines, 1, "'true' or 'false'");
 
     if (lines[0] == "true") {
         return true;
@@ -264,7 +291,7 @@ bool parseSupportBoolean(const std::string& output)
         return false;
     }
 
-    throw vnnlib::query::VNNLibException("Malformed boolean support output");
+    throw MalformedOutput("expected 'true' or 'false' but found " + quote(lines[0]), 1);
 }
 
 
@@ -275,25 +302,22 @@ std::vector<vnnlib::solver::OperatorSupport> parseOperatorSupport(
     const std::string& output)
 {
     std::vector<vnnlib::solver::OperatorSupport> operators;
-    std::vector<std::string> lines = splitLines(output);
+    std::vector<std::string> lines = parseSupportList(output);
 
-    for (const std::string& line : lines) {
-        if (line.empty()) {
-            throw vnnlib::query::VNNLibException("Malformed operator support output");
-        }
-
-        std::istringstream stream(line);
+    for (size_t i = 0; i < lines.size(); i++) {
+        std::istringstream stream(lines[i]);
         vnnlib::solver::OperatorSupport operatorSupport;
 
         if (!(stream >> operatorSupport.name)) {
-            throw vnnlib::query::VNNLibException("Malformed operator support output");
+            throw MalformedOutput(
+                "expected an operator name followed by its supported element types", i + 1);
         }
 
         std::string elementType;
 
         while (stream >> elementType) {
             operatorSupport.elementTypes.push_back(
-                parseElementType(elementType));
+                parseElementType(elementType, i + 1));
         }
 
         operators.push_back(operatorSupport);
@@ -304,144 +328,100 @@ std::vector<vnnlib::solver::OperatorSupport> parseOperatorSupport(
 
 
 
+//Parse a list of theories, given the name of each theory
+template <typename Theory>
+std::vector<Theory> parseTheories(
+    const std::string& output,
+    const std::vector<std::pair<std::string, Theory>>& names,
+    const std::string& description)
+{
+    std::vector<std::string> values = parseSupportList(output);
+    std::vector<Theory> theories;
+
+    for (size_t i = 0; i < values.size(); i++) {
+        const auto match = std::find_if(names.begin(), names.end(), [&](const auto& entry) {
+            return entry.first == values[i];
+        });
+        if (match == names.end()) {
+            throw MalformedOutput("unknown " + description + " " + quote(values[i]), i + 1);
+        }
+        theories.push_back(match->second);
+    }
+
+    return theories;
+}
+
 //Parse hidden node theories
 std::vector<vnnlib::solver::HiddenNodeTheory> parseHiddenNodeTheories(
     const std::string& output)
 {
-    std::vector<std::string> values = parseSupportList(output);
-    std::vector<vnnlib::solver::HiddenNodeTheory> theories;
-
-    for (const std::string& value : values) {
-        if (value == "NH") {
-            theories.push_back(vnnlib::solver::HiddenNodeTheory::NH);
-        } else if (value == "H") {
-            theories.push_back(vnnlib::solver::HiddenNodeTheory::H);
-        } else {
-            throw vnnlib::query::VNNLibException("Malformed theory support output");
-        }
-    }
-
-    return theories;
+    using vnnlib::solver::HiddenNodeTheory;
+    return parseTheories<HiddenNodeTheory>(output, {
+        {"NH", HiddenNodeTheory::NH},
+        {"H", HiddenNodeTheory::H},
+    }, "hidden node theory");
 }
 
 //Parse multiple input output theories
 std::vector<vnnlib::solver::MultipleInputOutputTheory> parseMultipleInputOutputTheories(
     const std::string& output)
 {
-    std::vector<std::string> values = parseSupportList(output);
-    std::vector<vnnlib::solver::MultipleInputOutputTheory> theories;
-
-    for (const std::string& value : values) {
-        if (value == "SIO") {
-            theories.push_back(vnnlib::solver::MultipleInputOutputTheory::SIO);
-        } else if (value == "MIO") {
-            theories.push_back(vnnlib::solver::MultipleInputOutputTheory::MIO);
-        } else {
-            throw vnnlib::query::VNNLibException("Malformed theory support output");
-        }
-    }
-
-    return theories;
+    using vnnlib::solver::MultipleInputOutputTheory;
+    return parseTheories<MultipleInputOutputTheory>(output, {
+        {"SIO", MultipleInputOutputTheory::SIO},
+        {"MIO", MultipleInputOutputTheory::MIO},
+    }, "multiple input/output theory");
 }
 
 //Parse multiple network theories
 std::vector<vnnlib::solver::MultipleNetworkTheory> parseMultipleNetworkTheories(
     const std::string& output)
 {
-    std::vector<std::string> values = parseSupportList(output);
-    std::vector<vnnlib::solver::MultipleNetworkTheory> theories;
-
-    for (const std::string& value : values) {
-        if (value == "SNET") {
-            theories.push_back(vnnlib::solver::MultipleNetworkTheory::SNET);
-        } else if (value == "MENET") {
-            theories.push_back(vnnlib::solver::MultipleNetworkTheory::MENET);
-        } else if (value == "MINET") {
-            theories.push_back(vnnlib::solver::MultipleNetworkTheory::MINET);
-        } else if (value == "MNET") {
-            theories.push_back(vnnlib::solver::MultipleNetworkTheory::MNET);
-        } else {
-            throw vnnlib::query::VNNLibException("Malformed theory support output");
-        }
-    }
-
-    return theories;
+    using vnnlib::solver::MultipleNetworkTheory;
+    return parseTheories<MultipleNetworkTheory>(output, {
+        {"SNET", MultipleNetworkTheory::SNET},
+        {"MENET", MultipleNetworkTheory::MENET},
+        {"MINET", MultipleNetworkTheory::MINET},
+        {"MNET", MultipleNetworkTheory::MNET},
+    }, "multiple network theory");
 }
 
 //Parse multiple node comparison theories
 std::vector<vnnlib::solver::MultipleNodeComparisonTheory> parseMultipleNodeComparisonTheories(
     const std::string& output)
 {
-    std::vector<std::string> values = parseSupportList(output);
-    std::vector<vnnlib::solver::MultipleNodeComparisonTheory> theories;
-
-    for (const std::string& value : values) {
-        if (value == "SNC") {
-            theories.push_back(vnnlib::solver::MultipleNodeComparisonTheory::SNC);
-        } else if (value == "MNC") {
-            theories.push_back(vnnlib::solver::MultipleNodeComparisonTheory::MNC);
-        } else {
-            throw vnnlib::query::VNNLibException("Malformed theory support output");
-        }
-    }
-
-    return theories;
+    using vnnlib::solver::MultipleNodeComparisonTheory;
+    return parseTheories<MultipleNodeComparisonTheory>(output, {
+        {"SNC", MultipleNodeComparisonTheory::SNC},
+        {"MNC", MultipleNodeComparisonTheory::MNC},
+    }, "multiple node comparison theory");
 }
 
 //Parse arithmetic complexity theories
 std::vector<vnnlib::solver::ArithmeticComplexityTheory> parseArithmeticComplexityTheories(
     const std::string& output)
 {
-    std::vector<std::string> values = parseSupportList(output);
-    std::vector<vnnlib::solver::ArithmeticComplexityTheory> theories;
-
-    for (const std::string& value : values) {
-        if (value == "BND") {
-            theories.push_back(vnnlib::solver::ArithmeticComplexityTheory::BND);
-        } else if (value == "OUTC") {
-            theories.push_back(vnnlib::solver::ArithmeticComplexityTheory::OUTC);
-        } else if (value == "LIN") {
-            theories.push_back(vnnlib::solver::ArithmeticComplexityTheory::LIN);
-        } else if (value == "POLY") {
-            theories.push_back(vnnlib::solver::ArithmeticComplexityTheory::POLY);
-        } else {
-            throw vnnlib::query::VNNLibException("Malformed theory support output");
-        }
-    }
-
-    return theories;
-}
-
-
-
-//Run supports command
-std::string runSupports(
-    const std::string& executable,
-    const std::string& capability)
-{
-    std::vector<std::string> arguments =
-        buildSupportsArguments(capability);
-
-    vnnlib::solver::ProcessResult result =
-        vnnlib::solver::runProcess(executable, arguments);
-
-    if (!result.exitedNormally || !result.exitCode.has_value() || result.exitCode.value() != 0) {
-        throw vnnlib::query::VNNLibException("Solver process failed");
-    }
-
-    return result.stdoutText;
+    using vnnlib::solver::ArithmeticComplexityTheory;
+    return parseTheories<ArithmeticComplexityTheory>(output, {
+        {"BND", ArithmeticComplexityTheory::BND},
+        {"OUTC", ArithmeticComplexityTheory::OUTC},
+        {"LIN", ArithmeticComplexityTheory::LIN},
+        {"POLY", ArithmeticComplexityTheory::POLY},
+    }, "arithmetic complexity theory");
 }
 
 
 //Read verify result
 vnnlib::solver::VerificationResult parseVerificationResult(
-    const std::string& output)
+    const std::vector<std::string>& lines)
 {
-    std::string result = output.substr(0, output.find('\n'));
+    const std::string expected = "expected 'sat', 'unsat', 'unknown' or 'timed-out'";
 
-    if (!result.empty() && result.back() == '\r') {
-        result.pop_back();
+    if (lines.empty()) {
+        throw MalformedOutput(expected + " but the output was empty");
     }
+
+    const std::string& result = lines[0];
 
     if (result == "sat") {
         return vnnlib::solver::VerificationResult::Sat;
@@ -459,7 +439,7 @@ vnnlib::solver::VerificationResult parseVerificationResult(
         return vnnlib::solver::VerificationResult::TimedOut;
     }
 
-    throw vnnlib::query::VNNLibException("Malformed solver output: "+ result);
+    throw MalformedOutput(expected + " but found " + quote(result), 1);
 }
 
 bool validVariableName(const std::string& name)
@@ -494,33 +474,46 @@ vnnlib::solver::VerificationResponse parseVerificationResponse(
     const std::string& output)
 {
     using namespace vnnlib::solver;
-    const std::string error = "Malformed solver assignment output";
-    const VerificationResult status = parseVerificationResult(output);
     const std::vector<std::string> lines = splitLines(output);
+    const VerificationResult status = parseVerificationResult(lines);
     if (status != VerificationResult::Sat) {
         if (lines.size() != 1) {
-            throw vnnlib::query::VNNLibException(error);
+            throw MalformedOutput("unexpected output after " + quote(lines[0]), 2);
         }
         return {status, std::nullopt};
+    }
+    if (lines.size() == 1) {
+        throw MalformedOutput("expected an assignment after 'sat' but the output ended");
     }
 
     std::vector<TensorAssignment> assignments;
     std::unordered_set<std::string> names;
     size_t index = 1;
     while (index < lines.size()) {
-        std::istringstream header(lines[index++]);
+        const size_t headerLine = index + 1;
+        const std::string& headerText = lines[index++];
+        std::istringstream header(headerText);
         std::string name, type, shapeText;
-        if (!(header >> name >> type) || !validVariableName(name) ||
-            !names.insert(name).second) {
-            throw vnnlib::query::VNNLibException(error);
+        if (!(header >> name >> type)) {
+            throw MalformedOutput(
+                "expected an assignment of the form '<name> <type> [<shape>]' but found " +
+                quote(headerText), headerLine);
+        }
+        if (!validVariableName(name)) {
+            throw MalformedOutput("invalid variable name " + quote(name), headerLine);
+        }
+        if (!names.insert(name).second) {
+            throw MalformedOutput("duplicate assignment for " + quote(name), headerLine);
         }
         std::getline(header, shapeText);
         shapeText = trimWhitespace(shapeText);
         if (shapeText.size() < 2 || shapeText.front() != '[' || shapeText.back() != ']') {
-            throw vnnlib::query::VNNLibException(error);
+            throw MalformedOutput(
+                "expected the shape of " + quote(name) + " to be of the form [d1, d2, ...] but found " +
+                quote(shapeText), headerLine);
         }
 
-        TensorAssignment assignment{name, parseElementType(type, error), {}, {}};
+        TensorAssignment assignment{name, parseElementType(type, headerLine), {}, {}};
         const std::string dimensions = shapeText.substr(1, shapeText.size() - 2);
         size_t count = 1;
         if (!trimWhitespace(dimensions).empty()) {
@@ -532,9 +525,18 @@ vnnlib::solver::VerificationResponse parseVerificationResponse(
                 const auto parsed = std::from_chars(
                     dimension.data(), dimension.data() + dimension.size(), value);
                 if (dimension.empty() || parsed.ec != std::errc{} ||
-                    parsed.ptr != dimension.data() + dimension.size() || value <= 0 ||
-                    static_cast<uint64_t>(value) > std::numeric_limits<size_t>::max() / count) {
-                    throw vnnlib::query::VNNLibException(error);
+                    parsed.ptr != dimension.data() + dimension.size()) {
+                    throw MalformedOutput(
+                        "invalid dimension " + quote(dimension) + " in the shape of " + quote(name),
+                        headerLine);
+                }
+                if (value <= 0) {
+                    throw MalformedOutput(
+                        "dimensions must be positive but the shape of " + quote(name) + " contains " +
+                        dimension, headerLine);
+                }
+                if (static_cast<uint64_t>(value) > std::numeric_limits<size_t>::max() / count) {
+                    throw MalformedOutput("the shape of " + quote(name) + " has too many elements", headerLine);
                 }
                 assignment.shape.push_back(value);
                 count *= static_cast<size_t>(value);
@@ -542,21 +544,247 @@ vnnlib::solver::VerificationResponse parseVerificationResponse(
                 start = comma + 1;
             }
         }
-        if (count > lines.size() - index) {
-            throw vnnlib::query::VNNLibException(error);
-        }
+
+        const std::string expectedValues =
+            "expected " + std::to_string(count) + " value(s) for " + quote(name) + " " + shapeText;
         for (size_t i = 0; i < count; ++i) {
-            if (trimWhitespace(lines[index]).empty() || looksLikeAssignmentHeader(lines[index])) {
-                throw vnnlib::query::VNNLibException(error);
+            if (index >= lines.size()) {
+                throw MalformedOutput(
+                    expectedValues + " but the output ended after " + std::to_string(i));
+            }
+            if (trimWhitespace(lines[index]).empty()) {
+                throw MalformedOutput(
+                    "expected a value for " + quote(name) + " but found an empty line", index + 1);
+            }
+            if (looksLikeAssignmentHeader(lines[index])) {
+                throw MalformedOutput(
+                    expectedValues + " but found the next assignment after " + std::to_string(i),
+                    index + 1);
             }
             assignment.values.push_back(lines[index++]);
         }
         assignments.push_back(std::move(assignment));
     }
-    if (assignments.empty()) {
-        throw vnnlib::query::VNNLibException(error);
-    }
     return {status, std::move(assignments)};
+}
+
+
+// The name of a signal, if it is a common one
+const char* signalName(int signal)
+{
+#ifndef _WIN32
+    switch (signal) {
+        case SIGHUP: return "SIGHUP";
+        case SIGINT: return "SIGINT";
+        case SIGQUIT: return "SIGQUIT";
+        case SIGILL: return "SIGILL";
+        case SIGABRT: return "SIGABRT";
+        case SIGFPE: return "SIGFPE";
+        case SIGKILL: return "SIGKILL";
+        case SIGBUS: return "SIGBUS";
+        case SIGSEGV: return "SIGSEGV";
+        case SIGPIPE: return "SIGPIPE";
+        case SIGTERM: return "SIGTERM";
+        case SIGXCPU: return "SIGXCPU";
+        case SIGXFSZ: return "SIGXFSZ";
+    }
+#else
+    (void) signal;
+#endif
+    return nullptr;
+}
+
+// Advice on what a signal usually means for a solver
+std::string signalAdvice(int signal)
+{
+#ifndef _WIN32
+    switch (signal) {
+        case SIGKILL:
+            return " This is often (but not always) the result of the solver running out of memory.";
+        case SIGILL:
+        case SIGABRT:
+        case SIGFPE:
+        case SIGBUS:
+        case SIGSEGV:
+            return " This usually indicates a bug in the solver itself.";
+        case SIGXCPU:
+            return " The solver exceeded its CPU time limit.";
+    }
+#else
+    (void) signal;
+#endif
+    return "";
+}
+
+// Advice on what an exit code usually means for a solver. Windows reports crashes as NTSTATUS exit codes.
+std::string exitCodeAdvice(int exitCode)
+{
+    switch (static_cast<uint32_t>(exitCode)) {
+        case 0xC0000005u:
+            return " This is an access violation, which usually indicates a bug in the solver itself.";
+        case 0xC000001Du:
+            return " This is an illegal instruction, which usually indicates a bug in the solver itself.";
+        case 0xC00000FDu:
+            return " This is a stack overflow, which usually indicates a bug in the solver itself.";
+        case 0xC0000017u:
+            return " This indicates that the solver ran out of memory.";
+        case 0xC0000409u:
+            return " This is a fail-fast exception (e.g. a failed assertion or buffer overrun), which usually "
+                   "indicates a bug in the solver itself.";
+    }
+    return "";
+}
+
+std::string formatExitCode(int exitCode)
+{
+    // Present NTSTATUS-style codes in hexadecimal, as Windows documentation does
+    if (exitCode < 0) {
+        char buffer[16];
+        std::snprintf(buffer, sizeof(buffer), "0x%08X", static_cast<uint32_t>(exitCode));
+        return buffer;
+    }
+    return std::to_string(exitCode);
+}
+
+std::string formatCommand(const std::string& executable, const std::vector<std::string>& arguments)
+{
+    const auto quoted = [](const std::string& text) {
+        return text.find_first_of(" \t\"'") == std::string::npos ? text : "\"" + text + "\"";
+    };
+    std::string command = quoted(executable);
+    for (const auto& argument : arguments) {
+        command += " " + quoted(argument);
+    }
+    return command;
+}
+
+// The end of the given output, indented, so that long logs do not swamp the message
+std::string formatOutputTail(const std::string& output)
+{
+    const size_t maxLines = 20;
+    const size_t maxCharacters = 2000;
+
+    std::vector<std::string> lines = splitLines(output);
+    while (!lines.empty() && trimWhitespace(lines.back()).empty()) lines.pop_back();
+
+    const bool tooManyLines = lines.size() > maxLines;
+    std::string text;
+    for (size_t i = tooManyLines ? lines.size() - maxLines : 0; i < lines.size(); i++) {
+        text += "    " + lines[i] + "\n";
+    }
+    const bool tooManyCharacters = text.size() > maxCharacters;
+    if (tooManyCharacters) {
+        text = text.substr(text.size() - maxCharacters);
+        text = text.substr(std::min(text.size(), text.find('\n') + 1));
+    }
+    if (tooManyLines || tooManyCharacters) {
+        text = "    ...\n" + text;
+    }
+    return text;
+}
+
+std::string describe(const vnnlib::solver::SolverErrorDetails& details)
+{
+    using vnnlib::solver::SolverErrorKind;
+    const std::string solver = "solver " + quote(details.executable);
+
+    std::string message;
+    bool includeOutput = true;
+    switch (details.kind) {
+        case SolverErrorKind::LaunchFailed:
+            message = "Could not start " + solver + ": " + details.reason;
+            includeOutput = false;
+            break;
+        case SolverErrorKind::TerminatedBySignal:
+            message = "The " + solver + " was " + details.reason + "." +
+                signalAdvice(details.signal.value_or(0));
+            break;
+        case SolverErrorKind::ExitedWithError:
+            message = "The " + solver + " " + details.reason + "." +
+                exitCodeAdvice(details.exitCode.value_or(0));
+            break;
+        case SolverErrorKind::OutputMalformed:
+            message = "Unexpected output from " + solver +
+                (details.outputLine ? " on line " + std::to_string(*details.outputLine) : "") +
+                ": " + details.reason;
+            break;
+    }
+
+    message += "\n  Command: " + formatCommand(details.executable, details.arguments);
+
+    if (includeOutput) {
+        // As with most programs, the solver's explanation of a failure is usually on stderr, but fall back
+        // to stdout for solvers that report errors there.
+        const bool useStdout = details.kind == SolverErrorKind::ExitedWithError &&
+            trimWhitespace(details.stderrText).empty();
+        const std::string& output = useStdout ? details.stdoutText : details.stderrText;
+        const std::string tail = formatOutputTail(output);
+        if (!tail.empty()) {
+            message += std::string("\n  Solver ") + (useStdout ? "stdout" : "stderr") + ":\n" + tail;
+            message.pop_back();
+        }
+    }
+
+    return message;
+}
+
+
+// Run the solver and parse its output, reporting any failure as a SolverException
+template <typename Parse>
+auto runSolver(
+    const std::string& executable,
+    const std::vector<std::string>& arguments,
+    Parse parse) -> decltype(parse(std::string{}))
+{
+    using vnnlib::solver::SolverErrorKind;
+    using vnnlib::solver::SolverException;
+
+    vnnlib::solver::SolverErrorDetails details{
+        SolverErrorKind::LaunchFailed, "", executable, arguments, "", "",
+        std::nullopt, std::nullopt, std::nullopt};
+
+    vnnlib::solver::ProcessResult result;
+    try {
+        result = vnnlib::solver::runProcess(executable, arguments);
+    } catch (const std::exception& e) {
+        details.reason = e.what();
+        throw SolverException(std::move(details));
+    }
+
+    details.stdoutText = result.stdoutText;
+    details.stderrText = result.stderrText;
+
+    if (result.launchError) {
+        details.reason = *result.launchError;
+        throw SolverException(std::move(details));
+    }
+
+    if (result.signal) {
+        const char* name = signalName(*result.signal);
+        details.kind = SolverErrorKind::TerminatedBySignal;
+        details.signal = result.signal;
+        details.reason = "terminated by signal " + std::to_string(*result.signal) +
+            (name ? std::string(" (") + name + ")" : "");
+        throw SolverException(std::move(details));
+    }
+
+    if (!result.exitedNormally || !result.exitCode || *result.exitCode != 0) {
+        details.kind = SolverErrorKind::ExitedWithError;
+        details.exitCode = result.exitCode;
+        details.reason = result.exitCode
+            ? "exited with code " + formatExitCode(*result.exitCode)
+            : "terminated abnormally";
+        throw SolverException(std::move(details));
+    }
+
+    try {
+        return parse(result.stdoutText);
+    } catch (const MalformedOutput& e) {
+        details.kind = SolverErrorKind::OutputMalformed;
+        details.reason = e.what();
+        details.outputLine = e.line;
+        throw SolverException(std::move(details));
+    }
 }
 
 }
@@ -564,6 +792,11 @@ vnnlib::solver::VerificationResponse parseVerificationResponse(
 
 
 namespace vnnlib::solver {
+SolverException::SolverException(SolverErrorDetails details)
+    : VNNLibException(describe(details)), details_(std::move(details)) {
+}
+
+
 Solver::Solver(const std::string& executable)
     : executable_(executable) {
 }
@@ -574,77 +807,66 @@ VerificationResponse Solver::verify(
     const std::unordered_map<std::string, std::string>& networks,
     std::optional<int> timeout)
 {
-    const auto arguments = buildVerifyArguments(query, networks, timeout);
-    const ProcessResult result = runProcess(executable_, arguments);
-    if (!result.exitedNormally || !result.exitCode.has_value() || result.exitCode.value() != 0) {
-        throw vnnlib::query::VNNLibException("Solver process failed");
-    }
-    return parseVerificationResponse(result.stdoutText);
+    return runSolver(executable_, buildVerifyArguments(query, networks, timeout), parseVerificationResponse);
 }
 
 OpsetRange Solver::supportsOnnxOpsetVersions()
 {
-    return parseOpsetRange(
-        runSupports(executable_, "--onnx-opset-versions"));
+    return runSolver(executable_, buildSupportsArguments("--onnx-opset-versions"), parseOpsetRange);
 }
 
 std::vector<vnnlib::query::TDataType> Solver::supportsOnnxElementTypes()
 {
-    return parseElementTypes(
-        runSupports(executable_, "--onnx-element-types"));
+    return runSolver(executable_, buildSupportsArguments("--onnx-element-types"), parseElementTypes);
 }
 
 std::vector<OperatorSupport> Solver::supportsOnnxOperators()
 {
-    return parseOperatorSupport(
-        runSupports(executable_, "--onnx-operators"));
+    return runSolver(executable_, buildSupportsArguments("--onnx-operators"), parseOperatorSupport);
 }
 
 VersionRange Solver::supportsVNNLibVersions()
 {
-    return parseVersionRange(
-        runSupports(executable_, "--vnnlib-versions"));
+    return runSolver(executable_, buildSupportsArguments("--vnnlib-versions"), parseVersionRange);
 }
 
 std::vector<HiddenNodeTheory> Solver::supportsHiddenNodeTheories()
 {
-    return parseHiddenNodeTheories(
-        runSupports(executable_, "--hidden-node-theories"));
+    return runSolver(executable_, buildSupportsArguments("--hidden-node-theories"), parseHiddenNodeTheories);
 }
 
 std::vector<MultipleInputOutputTheory> Solver::supportsMultipleInputOutputTheories()
 {
-    return parseMultipleInputOutputTheories(
-        runSupports(executable_, "--multiple-input-output-theories"));
+    return runSolver(executable_, buildSupportsArguments("--multiple-input-output-theories"),
+        parseMultipleInputOutputTheories);
 }
 
 std::vector<MultipleNetworkTheory> Solver::supportsMultipleNetworkTheories()
 {
-    return parseMultipleNetworkTheories(
-        runSupports(executable_, "--multiple-network-theories"));
+    return runSolver(executable_, buildSupportsArguments("--multiple-network-theories"),
+        parseMultipleNetworkTheories);
 }
 
 std::vector<MultipleNodeComparisonTheory> Solver::supportsMultipleNodeComparisonTheories()
 {
-    return parseMultipleNodeComparisonTheories(
-        runSupports(executable_, "--multiple-node-comparison-theories"));
+    return runSolver(executable_, buildSupportsArguments("--multiple-node-comparison-theories"),
+        parseMultipleNodeComparisonTheories);
 }
 
 std::vector<ArithmeticComplexityTheory> Solver::supportsArithmeticComplexityTheories()
 {
-    return parseArithmeticComplexityTheories(
-        runSupports(executable_, "--arithmetic-complexity-theories"));
+    return runSolver(executable_, buildSupportsArguments("--arithmetic-complexity-theories"),
+        parseArithmeticComplexityTheories);
 }
 
 bool Solver::supportsOptimisedDisjunctiveReasoning()
 {
-    return parseSupportBoolean(
-        runSupports(executable_, "--optimised-disjunctive-reasoning"));
+    return runSolver(executable_, buildSupportsArguments("--optimised-disjunctive-reasoning"),
+        parseSupportBoolean);
 }
 
 bool Solver::supportsSerialiseAssignments()
 {
-    return parseSupportBoolean(
-        runSupports(executable_, "--serialise-assignments"));
+    return runSolver(executable_, buildSupportsArguments("--serialise-assignments"), parseSupportBoolean);
 }
 }

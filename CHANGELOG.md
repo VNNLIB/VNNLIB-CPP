@@ -4,6 +4,8 @@
 
 * Fixed `vnnlib::solver::Solver` methods interfering with each other, and with other child processes, when called concurrently from multiple threads.
 
+* `vnnlib::solver::Solver` methods now throw `vnnlib::solver::SolverException`, a subclass of `VNNLibException`, when the solver cannot be run or its output cannot be understood. Its `kind()` distinguishes a solver that could not be started, was terminated by a signal, exited with a non-zero exit code, or produced malformed output, and its `details()` give the command that was run, the solver's stdout and stderr, the exit code or signal, and the line of malformed output. The message explains what went wrong, including the specific problem with malformed output.
+
 # Version 1.1
 
 * Moved the Query API into the `vnnlib::query` namespace. Existing global names remain available for backwards compatibility and are marked `[[deprecated]]`.

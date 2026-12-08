@@ -131,10 +131,20 @@ class VNNLIB_API Solver {
     public:
     explicit Solver(const std::string& executable);
 
+    // The solver's full name (`<solver> --name`), which may differ from the executable's name
+    std::string name();
+    // The solver's version (`<solver> --version`). The standard only recommends semantic versioning, so this is
+    // returned as reported.
+    std::string version();
+
+    // `unsatProofs` is the path that the solver should write a proof of unsatisfiability to, should the query be
+    // unsatisfiable. `extraArguments` are non-standard arguments, passed to the solver verbatim after the standard ones.
     VerificationResponse verify(
     const std::string& query,
     const std::unordered_map<std::string, std::string>& networks,
-    std::optional<int> timeout = std::nullopt);
+    std::optional<int> timeout = std::nullopt,
+    const std::optional<std::string>& unsatProofs = std::nullopt,
+    const std::vector<std::string>& extraArguments = {});
 
     OpsetRange supportsOnnxOpsetVersions();
     std::vector<vnnlib::query::TDataType> supportsOnnxElementTypes();
@@ -147,6 +157,11 @@ class VNNLIB_API Solver {
     std::vector<ArithmeticComplexityTheory> supportsArithmeticComplexityTheories();
     bool supportsOptimisedDisjunctiveReasoning();
     bool supportsSerialiseAssignments();
+    bool supportsUnsatProofs();
+    std::vector<OperatorSupport> supportsOnnxOperatorsUnsatProofs();
+    // Query a capability not defined by the standard, e.g. "--gpu", passed to the solver verbatim. Returns the
+    // lines of the solver's output.
+    std::vector<std::string> supportsNonStandard(const std::string& capability);
 
 };
 

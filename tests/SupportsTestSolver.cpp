@@ -2,6 +2,16 @@
 #include <string>
 
 int main(int argc, char* argv[]) {
+    if (argc == 2 && std::string(argv[1]) == "--name") {
+        std::cout << "Check Neural Networks!\n";
+        return 0;
+    }
+
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+        std::cout << "1.0.1-rc1\n";
+        return 0;
+    }
+
     if (argc != 3 || std::string(argv[1]) != "supports") {
         return 1;
     }
@@ -30,6 +40,12 @@ int main(int argc, char* argv[]) {
         std::cout << "true\n";
     } else if (capability == "--serialise-assignments") {
         std::cout << "false\n";
+    } else if (capability == "--unsat-proofs") {
+        std::cout << "true\n";
+    } else if (capability == "--onnx-operators-unsat-proofs") {
+        std::cout << "Gemm float64\nRelu\n";
+    } else if (capability == "--gpu") {
+        std::cout << "cuda 12.1\n\nrocm\n";
     } else {
         return 1;
     }

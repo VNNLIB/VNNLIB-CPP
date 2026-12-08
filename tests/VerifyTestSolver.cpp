@@ -149,6 +149,15 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
+    if (query == "proof-arguments.vnnlib") {
+        // Expect exactly: --unsat-proofs proof.out --flag value
+        const bool expected = argc == 7 &&
+            std::string(argv[3]) == "--unsat-proofs" && std::string(argv[4]) == "proof.out" &&
+            std::string(argv[5]) == "--flag" && std::string(argv[6]) == "value";
+        std::cout << (expected ? "unsat\n" : "invalid\n");
+        return 0;
+    }
+
     std::cout << "invalid\n";
     return 0;
 }

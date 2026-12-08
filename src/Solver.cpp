@@ -19,7 +19,9 @@ namespace {
 std::vector<std::string> buildVerifyArguments(
     const std::string& query,
     const std::unordered_map<std::string, std::string>& networks,
-    std::optional<int> timeout) 
+    std::optional<int> timeout,
+    const std::optional<std::string>& unsatProofs,
+    const std::vector<std::string>& extraArguments)
 {
     std::vector<std::string> arguments = {"verify", query};
 
@@ -32,11 +34,14 @@ std::vector<std::string> buildVerifyArguments(
         arguments.push_back("--timeout");
         arguments.push_back(std::to_string(*timeout));
     }
+
+    if (unsatProofs.has_value()) {
+        arguments.push_back("--unsat-proofs");
+        arguments.push_back(*unsatProofs);
+    }
+
+    arguments.insert(arguments.end(), extraArguments.begin(), extraArguments.end());
     return arguments;
-
-
-
-    
 }
 
 
@@ -274,6 +279,23 @@ std::vector<vnnlib::query::TDataType> parseElementTypes(
     }
 
     return elementTypes;
+}
+
+
+//Parse a single non-empty line of output, e.g. the solver's name or version
+std::string parseSingleLine(const std::string& output, const std::string& description)
+{
+    std::vector<std::string> lines = splitLines(output);
+    if (lines.size() != 1) {
+        throw MalformedOutput(
+            "expected a single line (" + description + ") but found " + std::to_string(lines.size()));
+    }
+
+    if (lines[0].empty()) {
+        throw MalformedOutput("expected " + description + " but the line was empty", 1);
+    }
+
+    return lines[0];
 }
 
 
@@ -802,12 +824,29 @@ Solver::Solver(const std::string& executable)
 }
 
 
+std::string Solver::name()
+{
+    return runSolver(executable_, {"--name"}, [](const std::string& output) {
+        return parseSingleLine(output, "the solver's name");
+    });
+}
+
+std::string Solver::version()
+{
+    return runSolver(executable_, {"--version"}, [](const std::string& output) {
+        return parseSingleLine(output, "the solver's version");
+    });
+}
+
 VerificationResponse Solver::verify(
     const std::string& query,
     const std::unordered_map<std::string, std::string>& networks,
-    std::optional<int> timeout)
+    std::optional<int> timeout,
+    const std::optional<std::string>& unsatProofs,
+    const std::vector<std::string>& extraArguments)
 {
-    return runSolver(executable_, buildVerifyArguments(query, networks, timeout), parseVerificationResponse);
+    return runSolver(executable_, buildVerifyArguments(query, networks, timeout, unsatProofs, extraArguments),
+        parseVerificationResponse);
 }
 
 OpsetRange Solver::supportsOnnxOpsetVersions()
@@ -868,5 +907,20 @@ bool Solver::supportsOptimisedDisjunctiveReasoning()
 bool Solver::supportsSerialiseAssignments()
 {
     return runSolver(executable_, buildSupportsArguments("--serialise-assignments"), parseSupportBoolean);
+}
+
+bool Solver::supportsUnsatProofs()
+{
+    return runSolver(executable_, buildSupportsArguments("--unsat-proofs"), parseSupportBoolean);
+}
+
+std::vector<OperatorSupport> Solver::supportsOnnxOperatorsUnsatProofs()
+{
+    return runSolver(executable_, buildSupportsArguments("--onnx-operators-unsat-proofs"), parseOperatorSupport);
+}
+
+std::vector<std::string> Solver::supportsNonStandard(const std::string& capability)
+{
+    return runSolver(executable_, buildSupportsArguments(capability), splitLines);
 }
 }

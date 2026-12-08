@@ -127,6 +127,13 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    const auto proofResult = solver.verify(
+        "proof-arguments.vnnlib", {}, std::nullopt, std::string("proof.out"), {"--flag", "value"});
+    if (proofResult.status != VerificationResult::Unsat || proofResult.assignments) {
+        std::cerr << "Verify did not forward UNSAT proof and extra arguments\n";
+        return 1;
+    }
+
     bool malformedThrown = false;
 
     try {

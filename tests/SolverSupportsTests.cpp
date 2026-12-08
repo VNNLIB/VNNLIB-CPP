@@ -120,6 +120,40 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (solver.name() != "Check Neural Networks!") {
+        std::cerr << "Unexpected solver name\n";
+        return 1;
+    }
+
+    if (solver.version() != "1.0.1-rc1") {
+        std::cerr << "Unexpected solver version\n";
+        return 1;
+    }
+
+    if (!solver.supportsUnsatProofs()) {
+        std::cerr << "Unexpected UNSAT proof support\n";
+        return 1;
+    }
+
+    std::vector<OperatorSupport> proofOperators =
+        solver.supportsOnnxOperatorsUnsatProofs();
+
+    if (proofOperators.size() != 2 ||
+        proofOperators[0].name != "Gemm" ||
+        proofOperators[0].elementTypes !=
+            std::vector<vnnlib::query::TDataType>{vnnlib::query::TDataType::F64} ||
+        proofOperators[1].name != "Relu" ||
+        !proofOperators[1].elementTypes.empty()) {
+        std::cerr << "Unexpected ONNX operators for UNSAT proofs\n";
+        return 1;
+    }
+
+    if (solver.supportsNonStandard("--gpu") !=
+        std::vector<std::string>{"cuda 12.1", "", "rocm"}) {
+        std::cerr << "Unexpected non-standard capability output\n";
+        return 1;
+    }
+
     Solver edgeSolver(argv[2]);
 
     bool malformedThrown = false;
@@ -193,7 +227,18 @@ int main(int argc, char* argv[]) {
             SolverErrorKind::OutputMalformed, 1, {"unknown element type 'unknown-type'"}) ||
         !expectSolverError("supports exit code", [&]() { edgeSolver.supportsOptimisedDisjunctiveReasoning(); },
             SolverErrorKind::ExitedWithError, std::nullopt,
-            {"exited with code 7", "Command: ", "supports --optimised-disjunctive-reasoning"})) {
+            {"exited with code 7", "Command: ", "supports --optimised-disjunctive-reasoning"}) ||
+        !expectSolverError("empty name", [&]() { edgeSolver.name(); },
+            SolverErrorKind::OutputMalformed, 1, {"expected the solver's name but the line was empty"}) ||
+        !expectSolverError("multi-line version", [&]() { edgeSolver.version(); },
+            SolverErrorKind::OutputMalformed, std::nullopt,
+            {"expected a single line (the solver's version) but found 2"}) ||
+        !expectSolverError("UNSAT proof support", [&]() { edgeSolver.supportsUnsatProofs(); },
+            SolverErrorKind::OutputMalformed, 1, {"expected 'true' or 'false' but found 'maybe'"}) ||
+        !expectSolverError("UNSAT proof operator type", [&]() { edgeSolver.supportsOnnxOperatorsUnsatProofs(); },
+            SolverErrorKind::OutputMalformed, 1, {"unknown element type 'unknown-type'"}) ||
+        !expectSolverError("unknown non-standard capability", [&]() { edgeSolver.supportsNonStandard("--gpu"); },
+            SolverErrorKind::ExitedWithError, std::nullopt, {"exited with code 1", "supports --gpu"})) {
         return 1;
     }
 

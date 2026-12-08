@@ -2,16 +2,12 @@
 
 A C++ library for parsing and manipulating neural network queries in the [VNN-LIB format](https://www.vnnlib.org/). 
 
-## Features
-
 Features include:
-- Parsing: Convert a VNN-LIB file or string into a type-checked AST.
-- Type checking: Reject floating-point constants that are not exactly representable in the precision inferred from variables.
-- Manipulations: 
-    - Generic traversal of the AST.
-    - Conversion of arithmetic expressions into a linear form.
-    - Conversion of boolean expressions to Disjunctive Normal Form (DNF).
-    - Conversion of query into the reachability format used in prior VNN-COMPs.
+- Query syntax AST
+- Query parsing
+- Query type-checking
+- An API for calling a VNN-LIB compliant solver.
+- Various utility functions (e.g. linearisation, disjunctive normal form conversion)
 
 ## Installation
 
@@ -52,7 +48,7 @@ if (result.assignments) {
 | VNNLIB-C++ version | VNNLIB version |
 | --- | --- |
 | v1.2 | v2.0 to v2.1 |
-| v1.1 | v2.0 to v2.1 |
-| v1.0.1 | v2.0 to v2.1 |
-| v1.0 | v2.0 to v2.1 |
+| v1.1 | v2.0 |
+| v1.0.1 | v2.0 |
+| v1.0 | v2.0 |
 
